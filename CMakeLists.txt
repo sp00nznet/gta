@@ -16,7 +16,7 @@ find_package(OpenGL QUIET)
 # pcrecomp supplies the lifted code's CPU contract (runtime/recomp32/recomp_types.h).
 set(PCRECOMP_HOME "$ENV{PCRECOMP}" CACHE PATH "pcrecomp checkout")
 if(NOT PCRECOMP_HOME)
-    foreach(cand ../pcrecomp-gta ../pcrecomp)
+    foreach(cand ../pcrecomp)
         if(EXISTS "${CMAKE_SOURCE_DIR}/${cand}/runtime/recomp32/recomp_types.h")
             get_filename_component(PCRECOMP_HOME "${CMAKE_SOURCE_DIR}/${cand}" ABSOLUTE)
             break()

@@ -82,7 +82,7 @@ and a rerun skips finished steps. By hand, it is these four steps:
 The freeware build is an InstallShield installer. Extract its cabinets:
 
 ```bash
-python ../pcrecomp-gta/tools/assets/isextract.py game/data1.cab game/data1.cab -o game/extracted_full
+python ../pcrecomp/tools/assets/isextract.py game/data1.cab game/data1.cab -o game/extracted_full
 ```
 
 The archive spans `data1.cab` and `data2.cab`; all 195 files should extract.
@@ -98,7 +98,7 @@ About 12 minutes. That catalogs the executable with pcrecomp's `disasm32`
 (kept in `work/`) and writes the C into `src/recomp/gen/`; `patch_gen.py`
 applies the remaster's hooks to it. The lifted C is machine-translated from the
 game, so it is generated on your machine and never checked in.
-`tools/lift.py` finds pcrecomp at `../pcrecomp-gta` or `../pcrecomp`, or
+`tools/lift.py` finds pcrecomp at `../pcrecomp`, or
 wherever `PCRECOMP` points.
 
 ### 3. Build

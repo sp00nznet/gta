@@ -17,13 +17,10 @@ param([switch]$Force, [switch]$Yes, [Alias('GameDir')][string]$Game = "")
 
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $PSScriptRoot
-# pcrecomp: $env:PCRECOMP, else ../pcrecomp-gta, else ../pcrecomp (where the
-# launcher puts it). tools/lift.py and CMake look in the same places.
+# pcrecomp: $env:PCRECOMP, else ../pcrecomp (where the launcher puts it).
+# tools/lift.py and CMake look in the same places.
 $Toolkit = $env:PCRECOMP
-if (-not $Toolkit) {
-  $Toolkit = Join-Path (Split-Path -Parent $Root) 'pcrecomp-gta'
-  if (-not (Test-Path (Join-Path $Toolkit 'tools\lift\drive32.py'))) { $Toolkit = Join-Path (Split-Path -Parent $Root) 'pcrecomp' }
-}
+if (-not $Toolkit) { $Toolkit = Join-Path (Split-Path -Parent $Root) 'pcrecomp' }
 $env:PCRECOMP = $Toolkit
 $Log = Join-Path $Root 'setup.log'
 Set-Location $Root
@@ -106,15 +103,15 @@ if (-not (Test-Path (Join-Path $Toolkit 'tools\lift\drive32.py'))) {
   Say "  The pcrecomp toolkit is not beside this folder ($Toolkit)."
   if (-not (Ask "  Download it now?")) { Fail "pcrecomp is required at $Toolkit." }
   if (Get-Command git -ErrorAction SilentlyContinue) {
-    Run "Cloning pcrecomp" @('git', 'clone', '--depth', '1', '-b', 'gta', 'https://github.com/sp00nznet/pcrecomp', $Toolkit)
+    Run "Cloning pcrecomp" @('git', 'clone', '--depth', '1', 'https://github.com/sp00nznet/pcrecomp', $Toolkit)
   } else {
     $zip = Join-Path $env:TEMP 'pcrecomp.zip'
     Say "  Downloading pcrecomp..."
-    Invoke-WebRequest 'https://github.com/sp00nznet/pcrecomp/archive/refs/heads/gta.zip' -OutFile $zip -UseBasicParsing
+    Invoke-WebRequest 'https://github.com/sp00nznet/pcrecomp/archive/refs/heads/main.zip' -OutFile $zip -UseBasicParsing
     $tmp = Join-Path $env:TEMP 'pcrecomp-unzip'
     Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
     Expand-Archive $zip $tmp
-    Move-Item (Join-Path $tmp 'pcrecomp-gta') $Toolkit
+    Move-Item (Join-Path $tmp 'pcrecomp-main') $Toolkit
   }
 }
 Say "  pcrecomp: $Toolkit"

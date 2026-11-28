@@ -660,7 +660,7 @@ Miles. The game never called `AIL_start_stream`, for three reasons:
 - Track8.wav, the file that spans `data1.cab` and `data2.cab`, had been
   extracted from data1 alone: right length, no RIFF header, Track9's header
   inside it. Real Miles fails to open that too, and the probe would switch music
-  off just the same. Fixed in pcrecomp's `isextract.py` (branch `gta`): a split
+  off just the same. Fixed in pcrecomp's `isextract.py` (pcrecomp#214): a split
   file is joined from the tail of one volume and the head of the next. Re-extract
   if you extracted before.
 - The mixer kept a voice's position as a 32-bit 16.16 number, which wraps after

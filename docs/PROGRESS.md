@@ -124,6 +124,6 @@ not run, since lifted code cannot run on a second thread.
 **Rendering path.** Frames reach the screen through `StretchDIBits`, not the
 OpenGL renderer the project is aiming at. Correct, and not fast.
 
-**GTA2** is wrapped by TAC. pcrecomp's `emu_unpack.py` (branch `gta`) now
+**GTA2** is wrapped by TAC. pcrecomp's `emu_unpack.py` (pcrecomp#212) now
 unwraps it by emulating the wrapper in Unicorn, without running it; the game
 and its two renderer DLLs lift with 0 errors. It is its own project.

@@ -6,12 +6,12 @@
 
 disasm32 writes the catalog to work/<exe>.functions.json (kept until the exe
 or the seeds change), drive32 lifts it, and this writes the dispatch table.
-PCRECOMP points at a pcrecomp checkout (default ../pcrecomp-gta, then ../pcrecomp).
+PCRECOMP points at a pcrecomp checkout (default ../pcrecomp).
 """
 import json, os, subprocess, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PCR = os.environ.get('PCRECOMP') or next(p for p in (os.path.join(ROOT, '..', d) for d in ('pcrecomp-gta', 'pcrecomp'))
+PCR = os.environ.get('PCRECOMP') or next(p for p in (os.path.join(ROOT, '..', d) for d in ('pcrecomp',))
                                          if os.path.isdir(os.path.join(p, 'tools', 'lift')))
 TOOLS = os.path.join(PCR, 'tools')
 sys.path[:0] = [os.path.join(TOOLS, 'lift'), os.path.join(TOOLS, 'pe')]
