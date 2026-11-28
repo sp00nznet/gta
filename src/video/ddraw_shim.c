@@ -268,8 +268,9 @@ static void present(int idx) {
         if (g_surf[idx].bpp == 8)
             for (i = 0; i < 256; i++)
                 pal32[i] = ((DWORD)g_pal[i].peRed << 16) | ((DWORD)g_pal[i].peGreen << 8) | g_pal[i].peBlue;
-        if (present_frame(g_hwnd, (void *)(uintptr_t)ADDR(g_surf[idx].bits), (int)g_surf[idx].w,
-                          (int)g_surf[idx].h, (int)g_surf[idx].bpp, pal32)) {
+        present_frame f = { (void *)(uintptr_t)ADDR(g_surf[idx].bits), (int)g_surf[idx].w, (int)g_surf[idx].h,
+                            (int)g_surf[idx].bpp, 0, (const uint32_t *)pal32, 0, 0 };
+        if (present_show(g_hwnd, &f)) {   /* pcrecomp's presenter (src/remaster/present.c) */
             dump_frame(idx);
             return;
         }

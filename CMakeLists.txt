@@ -28,6 +28,12 @@ if(NOT EXISTS "${PCRECOMP_HOME}/runtime/recomp32/recomp_types.h")
 endif()
 include_directories(BEFORE "${PCRECOMP_HOME}/runtime/recomp32")
 
+# The window: pcrecomp's presenter (runtime/present, docs/PRESENT.md).
+if(NOT EXISTS "${PCRECOMP_HOME}/cmake/pcrecomp_present.cmake")
+    message(FATAL_ERROR "pcrecomp at ${PCRECOMP_HOME} has no runtime/present (pcrecomp#213): git -C ${PCRECOMP_HOME} pull")
+endif()
+include("${PCRECOMP_HOME}/cmake/pcrecomp_present.cmake")
+
 # --- Collect generated recompiled sources ---
 file(GLOB GTA1_RECOMP_SOURCES "src/recomp/gen/recomp_*.c")
 
@@ -56,7 +62,7 @@ add_executable(gta1
     src/video/smacker_shim.c
     src/video/ddraw_shim.c
 
-    # The remaster: presenter, resolution, pad, settings
+    # The remaster around pcrecomp's presenter: settings, resolution, pad
     src/remaster/settings.c
     src/remaster/present.c
     src/remaster/hires.c
@@ -98,8 +104,9 @@ if(OpenGL_FOUND)
 endif()
 
 if(WIN32)
-    target_link_libraries(gta1 PRIVATE ws2_32 winmm d3d11 dxgi dxguid shell32)
+    target_link_libraries(gta1 PRIVATE ws2_32 winmm)
 endif()
+pcrecomp_present(gta1)
 
 # Critical linker settings for recompiled code
 if(MSVC)
@@ -165,8 +172,9 @@ if(LONDON_RECOMP_SOURCES)
         target_compile_definitions(london PRIVATE HAS_SDL2=0)
     endif()
     if(WIN32)
-        target_link_libraries(london PRIVATE ws2_32 winmm d3d11 dxgi dxguid shell32)
+        target_link_libraries(london PRIVATE ws2_32 winmm)
     endif()
+    pcrecomp_present(london)
     if(MSVC)
         # Identical to gta1: the image has to land at its original base, so the
         # same constraints apply -- no ASLR, our exe moved out of the way, and a

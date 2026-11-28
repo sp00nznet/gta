@@ -555,8 +555,7 @@ static HWND g_game_hwnd;
 /* Once the remaster's presenter has the game window (src/remaster/present.c),
  * its place, size and style are the player's: the game sizing it to its
  * display mode, or making it a topmost popup, would undo them. */
-extern int g_present_owns_window;
-WNDPROC present_swap_game_proc(WNDPROC p);
+#include "present/present.h"   /* g_present_owns_window, present_swap_game_proc, present_takes_message */
 #define OWNED(h) (g_present_owns_window && (HWND)(uintptr_t)(h) == g_game_hwnd)
 
 /*
@@ -686,7 +685,6 @@ static void bridge_DefWindowProcA(void) { eax = (u32)DefWindowProcA((HWND)(uintp
  * procedure, so the presenter's keys (F10-F12, Alt+Enter) are taken out of
  * the queue here and handed to the presenter alone: F12 also opened the
  * game's own in-game video mode menu. */
-int present_takes_message(const MSG *m);
 static void bridge_PeekMessageA(void) {
     MSG *m = (MSG*)VA2PTR(ARG(1));
     for (;;) {

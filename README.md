@@ -20,12 +20,13 @@ the screen.*
 
 ## What the remaster adds
 
-- **Its own window**: a Direct3D 11 presenter, resizable or borderless
-  fullscreen (F11, Alt+Enter), sharp at any size and on high-DPI screens.
+- **Its own window**: pcrecomp's shared Direct3D 11 presenter
+  (`runtime/present`), resizable or borderless fullscreen (F11, Alt+Enter),
+  sharp at any size and on high-DPI screens, vivid color on F9.
 - **Scaling** (F12): sharp-bilinear by default, smooth, CRT, nearest, or whole
   multiples only.
-- **A settings menu** (F10, or right-click): resolution, scaling, fullscreen,
-  the controller, without editing an INI.
+- **A settings menu** (F10, or right-click): scaling, color, fullscreen, the
+  controller, the resolution in game, without editing an INI.
 - **High resolution and widescreen**: 1280x720 up to 3840x2160 and
   ultrawide 3440x1440, Hor+, so wider screens show more of the city
   ([remaster.md](docs/remaster.md)).
@@ -127,14 +128,14 @@ run.
 |---|---|
 | `--res 2560x1440` | the in-game resolution (the front end is always 640x480) |
 | `--view 75` | zoom out: percent of the original camera scale |
-| `--scale crt`, `--fullscreen` | the presenter's starting state |
+| `--scale crt`, `--fullscreen`, `--look vivid`, `--gdi` | the presenter's starting state |
 | `--join 192.168.1.20` | where a network game's host is |
 | `--coop` | network games are co-op on the campaign |
 | `--classic` | the original window |
 
 Controls are the game's defaults: arrows to move, Enter to get in or out of a
 car, Ctrl to attack, Space to brake, Z/X to change weapon, Tab special, Esc to
-quit. In the game: F10 settings, F11 fullscreen, F12 scaling.
+quit. In the game: F10 settings, F11 fullscreen, F12 scaling, F9 color.
 
 ## Status
 
@@ -267,7 +268,7 @@ src/
   engine/       Runtime, IAT bridges, image loader, premap launcher
   video/        DirectDraw shim, Smacker shim
   sound/        waveOut mixer replacing the Miles Sound System
-  remaster/     The presenter, high resolution, the pad, settings
+  remaster/     GTA's side of pcrecomp's presenter, high resolution, the pad, settings
   net/          DirectPlay over TCP; co-op
   recomp/gen/           Lifted GTA1   (generated, never committed)
   recomp/gen_london69/  Lifted London (generated, never committed)

@@ -15,20 +15,26 @@ build\bin\Release\gta1.exe "Grand Theft Auto.exe" --classic           # the orig
 
 | Key | |
 |---|---|
-| F10, or right-click | the settings menu: resolution, scaling, fullscreen, controller |
+| F10, or right-click | the settings menu: scaling, vivid color, fullscreen, the controller, the resolution in game |
 | F11, Alt+Enter | borderless fullscreen on the window's monitor, and back |
 | F12 | scaling: sharp-bilinear, smooth, CRT, nearest, integer |
+| F9 | color: natural, vivid |
 
 ## The presenter
 
-`src/remaster/present.c` is Gunman Chronicles' Direct3D 11 presenter, fed
-from the DirectDraw shim instead of a GDI DIB. The game still draws into the
-shim's surfaces exactly as before; at each flip the frame goes up as a texture
-(16-bit frames as B5G6R5, sampled natively; the 8-bit front end through its
-palette) and a pixel shader scales it, letterboxed, into a resizable window.
-The process is per-monitor DPI aware, so the window is drawn at its real
-pixels and Windows does not blur the result. Any Direct3D failure falls back
-to the shim's GDI path.
+The window is pcrecomp's shared presenter (`runtime/present`, pcrecomp#213,
+its `docs/PRESENT.md`), which began as Gunman Chronicles' and this repo's;
+`src/remaster/present.c` is GTA's part of it (the name, the `[remaster]`
+section, a 16:9 first window, the resolution in the menu). The game still
+draws into the shim's surfaces exactly as before; at each flip the shim hands
+the frame to `present_show`, which takes the game's window over the first
+time. The frame goes up as a texture (16-bit frames as B5G6R5 where the GPU
+samples it, converted otherwise; the 8-bit front end through its palette) and
+a pixel shader scales it, letterboxed, into a resizable window. The process is
+per-monitor DPI aware, so the window is drawn at its real pixels and Windows
+does not blur the result. Without Direct3D the presenter draws with GDI
+itself; `--gdi` asks for that. `PRESENT_SHOT=file.bmp` (with
+`PRESENT_SHOT_AT=seconds`, 30) writes the window's picture once.
 
 Three things the game does to its window had to be kept from undoing ours:
 
@@ -41,8 +47,8 @@ Three things the game does to its window had to be kept from undoing ours:
   each other until the stack ran out.
 - **The game reads keys in its own message loop**, not only in its window
   procedure: F12 opened its in-game video mode menu as well as changing the
-  scaling. F10-F12 and Alt+Enter are taken out of the queue in
-  `PeekMessageA` and given to the presenter alone.
+  scaling. F9-F12 and Alt+Enter are taken out of the queue in
+  `PeekMessageA` (`present_takes_message`) and given to the presenter alone.
 
 The settings live in `gta1.ini` beside the executable; a `--flag` on the
 command line wins over the file.
@@ -50,10 +56,12 @@ command line wins over the file.
 ```ini
 [remaster]
 resolution=1920x1080
+view=100
+; the presenter's
 scale=sharp
+vivid=0
 fullscreen=0
 controller=1
-view=100
 window=100,100,1600,900
 ```
 
@@ -94,9 +102,12 @@ at 4K it is small. The front end stays the game's 640x480x8, letterboxed.
 
 ## The Xbox controller
 
-`src/remaster/pad.c` is Gunman's XInput mapper, keys only: each pad input
-presses a key, posted to the game window with its scan code, which is what
-GTA1 reads its ten bindings by. So the pad does whatever that key does, in the
+The presenter's `controller.ini` mapper (pcrecomp `runtime/present`, which
+began as Gunman's XInput mapper and this repo's) does it, keys only, and
+`src/remaster/pad.c` gives it GTA's defaults: each pad input presses a key,
+posted to the game window with its scan code, which is what GTA1 reads its ten
+bindings by. The first controller connected counts, and it lets go of
+everything when unplugged. So the pad does whatever that key does, in the
 menus and on the street. `controller.ini` sits beside the executable and is
 written with the game's own default keys on first run:
 
@@ -110,8 +121,8 @@ written with the game's own default keys on first run:
 | LB, RB | Z, X | previous, next weapon |
 | Start, Back | Esc | the quit prompt; menus: back |
 
-`cl /DPAD_SELFTEST src\remaster\pad.c user32.lib && pad.exe` checks the
-mapping file's parser.
+pcrecomp's `runtime/present/present_selftest.c` checks the mapping file's
+parser, among the rest.
 
 ## Setup and the installer
 

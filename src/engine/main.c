@@ -54,12 +54,12 @@ int main(int argc, char *argv[]) {
      * copy of us, because nothing running inside this process can get there. */
     if (!premap_is_child()) return premap_relaunch(g_exe_path);
 
-    /* The presenter draws at the window's real pixels. Unaware, Windows would
-     * stretch the finished picture by the display scale and blur it. */
+    /* The presenter draws at the window's real pixels: per-monitor DPI aware
+     * before the game makes its window (unaware, Windows would stretch the
+     * finished picture by the display scale and blur it). And the pad. */
     if (!g_rm.classic) {
-        typedef BOOL (WINAPI *dpi_fn)(HANDLE);
-        dpi_fn set = (dpi_fn)GetProcAddress(GetModuleHandleA("user32.dll"), "SetProcessDpiAwarenessContext");
-        if (set) set((HANDLE)(intptr_t)-4);   /* DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 */
+        present_dpi_aware();
+        pad_start();
     }
 
     /* Image first: it is the only mapping that must land at a fixed VA. */
