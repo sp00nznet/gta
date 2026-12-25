@@ -7,7 +7,7 @@ Phase-by-phase checklist. The README carries the summary; this is the long form.
 - [x] Obtain game files (GTA1, GTA2, London 1969, London 1961)
 - [x] Extract the GTA1 Windows executable from its InstallShield installer
 - [x] PE analysis of all five executables
-- [x] Download the official Rockstar freeware releases from archive.org
+- [x] Collect the official Rockstar freeware releases
 - [x] Compare executables across all games
 
 ## Phase 1: Disassembly

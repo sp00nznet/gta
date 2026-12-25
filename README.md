@@ -48,10 +48,8 @@ You need **your own copy** of the game. This repository never includes game
 files, and nothing from the game is downloaded for you.
 
 **Grand Theft Auto** is freeware: Rockstar gave it away as the first of its
-*Rockstar Classics* free downloads. Rockstar no longer hosts it; its own page
-survives on the Internet Archive:
-[Rockstar Classics -- Grand Theft Auto](https://web.archive.org/web/20041223112508/http://www.rockstargames.com:80/classics/gta.html).
-Use that (its `GTAINSTALLER.zip`), or your own retail disc.
+*Rockstar Classics* free downloads. Rockstar no longer hosts it. Use the
+`GTAINSTALLER.zip` you downloaded from them, or your own retail disc.
 
 **GTA: London 1969** was never part of the freeware release (only the later
 London 1961 add-on was, and it needs GTA1 and London 1969 to run). For London,
