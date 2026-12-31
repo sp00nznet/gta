@@ -1,0 +1,95 @@
+{
+  "classic-controls": {
+    "description": "Walking, attack input, pause/resume and two gameplay/menu cycles. Driving is observed when it happens, not guaranteed by traffic timing.",
+    "seconds": 115,
+    "res": "640x480",
+    "keys": "4:enter,9:enter,14:enter,22:down*3,28:right*0.3,30:up*4,36:ctrl*2,40:enter,44:up*5,52:enter,58:f6,62:f6,70:esc,72:enter,80:enter,90:up*2,100:esc,102:enter",
+    "required": [
+      "movement",
+      "attack_input",
+      "pause_resume",
+      "two_gameplay_episodes",
+      "quit_prompt"
+    ]
+  },
+  "temple-save-load": {
+    "description": "Private fixture: enter the game's MUCHCASH name code, pay for a church save, return to the menu and load it. The original name code grants another 500000 on load.",
+    "seconds": 95,
+    "res": "640x480",
+    "keys": "10:enter,16:enter,18:up,20:up,22:enter,24:backspace,24.3:backspace,24.6:backspace,24.9:backspace,25.2:backspace,25.5:backspace,25.8:backspace,26.1:backspace,28:m,28.3:u,28.6:c,28.9:h,29.2:c,29.5:a,29.8:s,30.1:h,32:enter,35:down,37:down,39:enter,47:up*2,57:esc,59:enter,67:enter,77:esc,79:enter",
+    "reset_private_status_saves": true,
+    "required": [
+      "two_gameplay_episodes",
+      "new_status_save",
+      "cash_save_load_sequence"
+    ]
+  },
+  "temple-reload": {
+    "description": "Load the existing MUCHCASH church fixture in a fresh process. Needs --game from a completed temple-save-load session; requires initial cash 950000 and unchanged status-save hashes.",
+    "seconds": 60,
+    "res": "640x480",
+    "keys": "10:enter,16:enter,20:up,22:up,24:enter,45:esc,47:enter",
+    "requires_status_save": true,
+    "required": [
+      "loaded_status_fixture",
+      "quit_prompt"
+    ]
+  },
+  "classic-driving": {
+    "description": "Deterministic drive by world tick: out of the church garden by the route read off wil.gmp (east, north past the diagonal wall at 164,137, east onto the avenue at 169,136), enter the car that stops for the player, accelerate about six blocks south and get out. Pass requires same-car horizontal motion under forward input followed by an on-foot state.",
+    "seconds": 60,
+    "res": "1280x720",
+    "keys": "4:enter,9:enter,14:enter",
+    "tick_keys": "40:right*8,55:up*64,130:left*8,145:up*48,205:right*8,220:up*90,680:enter,770:up*60,850:enter",
+    "tick_shots": "700,760,800,840,880",
+    "required": [
+      "vehicle_motion",
+      "vehicle_exit_after_driving"
+    ]
+  },
+  "window-modes": {
+    "description": "Window tests in the city: full screen (macOS's own Space), back to a window, two window sizes that fit the display (macOS clamps a window to its usable area), full screen again and back. Each change must be reported in the expected state, presentation must stay on the GPU, and frames must still be shown at the end. Retina pixels are recorded per state.",
+    "seconds": 75,
+    "res": "1920x1080",
+    "keys": "4:enter,9:enter,14:enter,28:up*2,32:host-fullscreen,38:host-windowed,44:host-size=1280x720,49:host-size=800x600,54:host-fullscreen,60:host-windowed",
+    "required": [
+      "movement",
+      "window_fullscreen",
+      "window_restored",
+      "window_resized",
+      "window_direct_throughout",
+      "window_frames_after"
+    ]
+  },
+  "replay-walk": {
+    "description": "Deterministic replay: the frontend by clock, then walking, turning and attacking by world tick, with captures at fixed ticks. Two sessions of it compare tick by tick (tools/compare_gta2_replay.py): the same build must match exactly; another renderer or option shows what it changes.",
+    "seconds": 45,
+    "res": "1920x1080",
+    "keys": "4:enter,9:enter,14:enter",
+    "tick_keys": "40:up*60,110:right*8,125:up*40,170:ctrl*10,190:left*12,210:up*50",
+    "tick_shots": "30,100,160,230,280",
+    "required": [
+      "movement"
+    ]
+  },
+  "city-ste": {
+    "description": "Start area 2, Residential (ste) in a fresh session: on the frontend the player name GOURANGA (the original name code that turns the codes on; hash 0x49362 at 0x0045912E), then DSERAAAA (hash 0x45B2C, the comparison that calls the area unlock sub_004A8B00 at 0x00459425-0x00459442), then Start Play in Area, Right 1x and Enter. Keyboard input only, on the private copy; then the replay-walk's first steps by world tick.",
+    "seconds": 120,
+    "res": "1280x720",
+    "keys": "10:enter,16:enter,18:up,20:up,22:enter,24.0:backspace,24.3:backspace,24.6:backspace,24.9:backspace,25.2:backspace,25.5:backspace,25.8:backspace,26.1:backspace,28.0:g,28.3:o,28.6:u,28.9:r,29.2:a,29.5:n,29.8:g,30.1:a,32:enter,34:enter,36.0:backspace,36.3:backspace,36.6:backspace,36.9:backspace,37.2:backspace,37.5:backspace,37.8:backspace,38.1:backspace,40.0:d,40.3:s,40.6:e,40.9:r,41.2:a,41.5:a,41.8:a,42.1:a,44:enter,46:down,48:down,50:right,55:enter",
+    "tick_keys": "40:up*60,110:right*8,125:up*40",
+    "required": [
+      "movement"
+    ]
+  },
+  "city-bil": {
+    "description": "Start area 3, Industrial (bil) in a fresh session: on the frontend the player name GOURANGA (the original name code that turns the codes on; hash 0x49362 at 0x0045912E), then DSERAAAA (hash 0x45B2C, the comparison that calls the area unlock sub_004A8B00 at 0x00459425-0x00459442), then Start Play in Area, Right 2x and Enter. Keyboard input only, on the private copy; then the replay-walk's first steps by world tick.",
+    "seconds": 120,
+    "res": "1280x720",
+    "keys": "10:enter,16:enter,18:up,20:up,22:enter,24.0:backspace,24.3:backspace,24.6:backspace,24.9:backspace,25.2:backspace,25.5:backspace,25.8:backspace,26.1:backspace,28.0:g,28.3:o,28.6:u,28.9:r,29.2:a,29.5:n,29.8:g,30.1:a,32:enter,34:enter,36.0:backspace,36.3:backspace,36.6:backspace,36.9:backspace,37.2:backspace,37.5:backspace,37.8:backspace,38.1:backspace,40.0:d,40.3:s,40.6:e,40.9:r,41.2:a,41.5:a,41.8:a,42.1:a,44:enter,46:down,48:down,50:right,52:right,55:enter",
+    "tick_keys": "40:up*60,110:right*8,125:up*40",
+    "required": [
+      "movement"
+    ]
+  }
+}

@@ -1,12 +1,30 @@
 # Grand Theft Auto -- Static Recompilation
 
-**[Download the installer](https://github.com/sp00nznet/gta/releases)** (Windows), or run `Setup.cmd`. You need the game: Rockstar's freeware release, or your own disc.
+**[Download the installer](https://github.com/sp00nznet/gta/releases)** (Windows and macOS), or run `Setup.cmd` (Windows) or `./setup.sh` (macOS). You need the game: Rockstar's freeware release, or your own disc.
 
 A static recompilation of the original **Grand Theft Auto** (1997) by DMA Design,
-and its mission pack **GTA: London 1969**, targeting modern Windows. No
+its mission pack **GTA: London 1969**, and **Grand Theft Auto 2** (1999). No
 emulation: the original x86 machine code is lifted to compilable C, linked
 against modern replacements for the legacy APIs, and compiled into a native
-executable -- with the remaster the game never had, built around its own code.
+executable -- with the remaster the games never had, built around their own
+code.
+
+- **Windows** (32-bit, Direct3D 11): GTA1 and London 1969.
+- **macOS on Apple silicon**, natively: GTA1 and GTA2. The same lifted C on
+  pcrecomp's `runtime/win32hle`, a 64-bit arm64 program drawing with Metal,
+  with no emulator, no Wine and no Rosetta ([docs/macos.md](docs/macos.md)).
+  GTA2 there has an optional **3D view**; if you own GTA III for the Xbox,
+  its cars, people, fire and street objects can be drawn with GTA III's
+  models, converted from your own disc on your own machine.
+- **Android** (tablet, arm64, Vulkan): GTA2 natively, the same lifted C on
+  the GPU through Vulkan (the software rasteriser stays as the fallback),
+  with on-screen touch controls or a gamepad, the Bink movies with sound,
+  and an F10 menu sized for the screen ([docs/android.md](docs/android.md)).
+  Vulkan draws the same frames as the software path and as Metal on the
+  Mac, and the game's logic differs in 0 ticks between them. The **3D view**
+  runs on the tablet too, as a preview: the city in 3D with GTA III's people
+  and cars from your own disc. It is still being finished; docs/android.md
+  lists what is missing.
 
 Built on the [pcrecomp](https://github.com/sp00nznet/pcrecomp) toolchain, with
 no commercial tools: pcrecomp's own disassembler finds the functions and its
@@ -20,27 +38,82 @@ the screen.*
 
 ## What the remaster adds
 
+**GTA1 and London on Windows** ([remaster.md](docs/remaster.md)):
+
 - **Its own window**: a Direct3D 11 presenter, resizable or borderless
   fullscreen (F11, Alt+Enter), sharp at any size and on high-DPI screens.
 - **Scaling** (F12): sharp-bilinear by default, smooth, CRT, nearest, or whole
   multiples only.
 - **A settings menu** (F10, or right-click): resolution, scaling, fullscreen,
   the controller, without editing an INI.
-- **High resolution and widescreen**: 1280x720 up to 3840x2160 and
-  ultrawide 3440x1440, Hor+, so wider screens show more of the city
-  ([remaster.md](docs/remaster.md)).
+- **High resolution and widescreen** (GTA1): 1280x720 up to 3840x2160 and
+  ultrawide 3440x1440, Hor+, so wider screens show more of the city.
 - **Xbox controller** (XInput), mapped to the game's own keys by
   `controller.ini`.
 - **Network play**, as shipped: GTA1's own four-player deathmatch through
   its own DirectPlay, between copies on one machine or over a LAN
   ([multiplayer.md](docs/multiplayer.md)).
-- **Co-op** (`--coop`, a mod): the network game on the single-player
-  campaign -- the same city and missions, players side by side
+- **Co-op** (`--coop`, a mod, Windows only): the network game on the
+  single-player campaign -- the same city and missions, players side by side
   ([coop.md](docs/coop.md)).
 - **One-click setup**: `Setup.cmd` or the installer extract, lift, patch and
   build from your copy.
 
 `--classic` gives the original 640x480 window.
+
+**GTA1 on macOS** ([macos.md](docs/macos.md)): a window drawn through SDL2
+and Metal with the same scaling, fullscreen, F10 menu, controller mapping and
+network deathmatch, and besides them,
+each optional (off, the game draws as it did):
+
+- **Any resolution** from 640x480 to 8192x4096, 5K and 32:9 included.
+- **60 and 120 FPS** (`--fps`): frames drawn between the game's own 23.3
+  steps a second, which it keeps.
+- **The city on the GPU** (`--gpu-city`): the same as the game's fills to
+  the pixel, 4K at 60 (the software fills manage 20), with optional texture
+  smoothing and **HD tiles and sprites** you supply (`--dump-tiles`, `--hd`).
+- **Picture effects**: Classic / Enhanced / Remastered presets, FXAA, SMAA
+  and bloom on the city with the HUD kept, LUT colour grading, Lanczos or
+  MetalFX resampling, gamma.
+- **A bigger HUD**: enlarged in whole pixels or by Scale2x/3x, its letters
+  and the menus' optionally drawn anew from a font.
+
+**GTA2 on macOS** ([macos.md](docs/macos.md#gta2)): the freeware `gta2.exe`
+with its video and renderer DLLs lifted beside it, Direct3D 6 on Metal. The
+extras are optional too:
+
+- **Any resolution** up to 8192x8192, optional Hor+ widescreen (21:9 and 32:9
+  checked), camera distance and HUD scale.
+- **60 and 120 FPS** (`--fps`), the game's 30 ticks a second untouched.
+- **Picture effects**: the presets, per-pixel dynamic lighting with the
+  game's own formula, soft shadows, ambient occlusion, bloom, FXAA, SMAA,
+  LUT, anisotropic filtering, Lanczos or MetalFX resampling, gamma.
+- **HD packs** by stable ID for tiles, sprites, fonts and car deltas, checked
+  against your own copy's style files; you bring the pack
+  ([gta2-hd-pack.md](docs/gta2-hd-pack.md)). Modern lettering, drawn from a
+  macOS font, is built the same way.
+- **Status saves written whole**: a crash mid-save leaves the old save.
+
+**GTA2 in 3D** (macOS, optional: `--3d`, F10's "3D view", F9 in the game): a
+third-person view behind the player, built only from what the game holds --
+the map in memory, the style's tiles, the sprites as the game draws them.
+The game's logic is untouched: replays with 3D toggled differ in 0 ticks.
+On its own it draws cars as boxes under their sprites and people as upright
+cards. With **your own GTA III Xbox disc**, converted once on your machine,
+it draws instead:
+
+- **GTA III cars** for all 83 GTA2 car keys: fitted, on their wheels,
+  steering, dented by damage and charred when wrecked.
+- **GTA III people** (stage 1): standing, walking and running as skinned
+  GTA III models with GTA III's idle, walk and run clips.
+- **GTA III fire and wrecks**: smoke and fire from damaged engines, GTA2's
+  smoke, fire, explosions and flames drawn as GTA III's.
+- **GTA III street objects**: lamp posts, trees, and the loose objects
+  (cones, bins, boxes, benches, phones, the traffic light, the pickups).
+
+Each is its own F10 item ("3D cars", "3D people", "3D effects", "3D
+objects"); without the converted files the view keeps its own boxes, GTA2's
+sprites and GTA2's tiles.
 
 ## Getting Started
 
@@ -53,18 +126,49 @@ files, and nothing from the game is downloaded for you.
 
 **GTA: London 1969** was never part of the freeware release (only the later
 London 1961 add-on was, and it needs GTA1 and London 1969 to run). For London,
-bring your own copy.
+bring your own copy. London builds on Windows only.
+
+**Grand Theft Auto 2** was released as freeware too: its installer is
+`GTA2.exe`. Put it (or an installed copy) in the same folder as GTA1's
+`GTAINSTALLER.zip` and the macOS installer or `setup.sh` builds GTA2 as well.
+GTA2 builds on macOS only.
+
+**GTA III** (optional, for GTA2's 3D view): an image of your own **Xbox**
+disc. Its cars and people are converted on your machine into a local folder;
+nothing of GTA III is in this repository or its builds (below).
 
 ### The installer (easiest)
 
-1. Download `GTA-Recomp-Installer-windows-x64.exe` from the
-   [latest release](https://github.com/sp00nznet/gta/releases). It isn't
-   signed: if SmartScreen asks, **More info**, then **Run anyway**.
+1. Download the installer from the
+   [releases page](https://github.com/sp00nznet/gta/releases) (the release
+   workflow builds both; until a release is published there, use the setup
+   script below):
+   `GTA-Recomp-Installer-windows-x64.exe` on Windows, the
+   `GTA-Recomp-Installer.app` on macOS. Neither is signed: on Windows, if
+   SmartScreen asks, **More info**, then **Run anyway**; on macOS, the first
+   time, right-click the app and **Open** (or Privacy & Security, **Open
+   Anyway**).
 2. Point it at `GTAINSTALLER.zip`, a folder holding its `data1.cab`, or an
-   extracted copy, and press **Build**.
+   extracted copy, and press **Build**. On macOS, with GTA2's `GTA2.exe` in
+   that folder too, GTA2 is built as well.
 3. **Play**.
 
+For RecompLauncher (the current SDK) the repo carries `recomplauncher.json`
+beside `launcher/launcher.json`, which older launchers still read. It lists
+GTA1 and GTA2 as two games, asks for your copy as the `game` input, runs
+`Setup.cmd` / `setup.sh` to build (`-Yes -Game <your copy>`) and starts
+`Play.cmd` / `play.sh`. The launcher reads it only from a release: the release
+zip must carry it at the top, next to `Setup.cmd`, `setup.sh`, `Play.cmd`,
+`play.sh` and the sources the setup builds from. GTA2 builds on macOS only.
+The releases it reads are this fork's,
+[erikomis/recomp-new-worl](https://github.com/erikomis/recomp-new-worl/releases):
+`GTA-Recomp-v<version>-macos-arm64.zip` and `-windows-x64.zip`, each the
+tracked sources (no game files) with `recomplauncher.json` on top, made by
+`tools/release_zips.sh <version>`.
+
 ### The setup script
+
+**Windows:**
 
 1. Download this repository (**Code**, then **Download ZIP**) and unzip it
    somewhere with 3 GB free.
@@ -73,9 +177,28 @@ bring your own copy.
 
 It asks before installing anything (Python, the Visual Studio Build Tools),
 then extracts, lifts, patches and builds; about 20 minutes the first time,
-and a rerun skips finished steps. By hand, it is these four steps:
+and a rerun skips finished steps.
 
-### 1. Extract the game
+**macOS** (Apple silicon; needs Xcode's command line tools and
+[Homebrew](https://brew.sh)):
+
+```bash
+./setup.sh --game-dir ~/Downloads/GTA                  # GTA1, and GTA2 if its GTA2.exe is there
+./setup.sh --game-dir ~/Downloads/GTA --targets gta2   # stop if GTA2 is not found
+```
+
+It asks before installing CMake, Ninja, SDL2, SDL2_ttf, ffmpeg and uv with
+brew, puts capstone and pefile in a `.venv`, then extracts, lifts, patches
+and builds, and leaves `Grand Theft Auto (recomp).command` and `GTA2
+(recomp).command` here. About 20 minutes and 3 GB the first time, GTA2 about
+10 minutes more; a rerun skips finished steps (`--force` redoes them), and
+the log is `setup.log`.
+
+### By hand, on Windows
+
+The setup script runs these four steps.
+
+#### 1. Extract the game
 
 The freeware build is an InstallShield installer. Extract its cabinets:
 
@@ -85,7 +208,7 @@ python ../pcrecomp/tools/assets/isextract.py game/data1.cab game/data1.cab -o ga
 
 The archive spans `data1.cab` and `data2.cab`; all 195 files should extract.
 
-### 2. Lift it
+#### 2. Lift it
 
 ```bash
 python tools/lift.py "game/extracted_full/WINO/Grand Theft Auto.exe"
@@ -99,7 +222,7 @@ game, so it is generated on your machine and never checked in.
 `tools/lift.py` finds pcrecomp at `../pcrecomp`, or
 wherever `PCRECOMP` points.
 
-### 3. Build
+#### 3. Build
 
 ```bash
 cmake -B build -G "Visual Studio 17 2022" -A Win32
@@ -109,7 +232,7 @@ cmake --build build --config Release
 Requires CMake 3.20+, Visual Studio 2022 (Win32), and Python 3.10+ with
 `capstone` and `pefile`.
 
-### 4. Play
+#### 4. Play
 
 ```bash
 cd game/extracted_full/WINO
@@ -134,24 +257,96 @@ Controls are the game's defaults: arrows to move, Enter to get in or out of a
 car, Ctrl to attack, Space to brake, Z/X to change weapon, Tab special, Esc to
 quit. In the game: F10 settings, F11 fullscreen, F12 scaling.
 
+### By hand, on macOS
+
+Homebrew's `cmake ninja pkgconf sdl2 sdl2_ttf ffmpeg`, Python 3 with
+`capstone` and `pefile`, and a pcrecomp checkout at `../pcrecomp` (or
+`PCRECOMP`), at the commit `launcher/launcher.json` pins: GTA2's build checks
+the win32hle files it patches and stops on any other version. GTA1, with the
+game extracted as in step 1 above:
+
+```bash
+python3 tools/lift.py "game/extracted_full/WINO/Grand Theft Auto.exe"
+python3 tools/patch_gen.py
+./build-macos.sh
+build-macos/bin/gta1 --run --game game/extracted_full
+```
+
+GTA2 is three lifts (`gta2.exe`, `dmavideo.dll`, `d3ddll.dll`), its patches
+and one merged dispatch; `setup.sh` does it, and
+[docs/macos.md](docs/macos.md) has every step, the options and their flags.
+Then `build-macos/bin/gta2 --run`.
+
+The GTA III models for the 3D view, from your own Xbox disc image (Python 3,
+standard library only; the image is read, never changed):
+
+```bash
+python3 tools/gta3_xbox_cars.py convert <your GTA III Xbox image.iso> build-macos/bin/gta3-cars
+python3 tools/gta3_xbox_peds.py convert <your GTA III Xbox image.iso> build-macos/bin/gta3-peds
+python3 tools/gta3_xbox_props.py convert <your GTA III Xbox image.iso> build-macos/bin/gta3-props
+build-macos/bin/gta2 --run --3d
+```
+
+The cars' folder also holds the fire and dents (cache v2: a cache from
+before them needs converting again) and GTA III's two shadow textures,
+under the cars, the people and the street objects. The converters were written and tested
+against one image, the project owner's disc. **Never distribute the
+converted folders**: they are GTA III's art.
+
 ## Status
 
 **Playable, remastered, networked.** In GTA1: the front end, Liberty City,
 walking, stealing and driving through traffic, the radio, the quit prompt and
-a clean exit; 640x480 to 3840x2160; a two-player network game on one machine
-and over the LAN; co-op on the campaign. London 1969 reaches its own menu and
-plays, in the presenter at 640x480.
+a clean exit; a two-player network game on one machine and over the LAN;
+co-op on the campaign (Windows). London 1969 reaches its own menu and plays,
+in the presenter at 640x480 (Windows). GTA2 on macOS: the intro (Bink, with
+sound), the menu, the cities, walking, driving through traffic, the radio,
+saving and loading a status save; its 3D view as above.
 
-| | Grand Theft Auto | GTA: London 1969 |
-|---|---|---|
-| Functions found | 6,625 entries, 2,203 bodies (95.7% of `.text`) | 9,954 entries, 5,150 bodies (75.8% of `.text`) |
-| Lifted to C | 0 errors | 0 errors |
-| Remaster | presenter, 720p-4K Hor+, pad, F10, setup | presenter, pad (640x480) |
-| Network | deathmatch, two copies, loopback and LAN; co-op | not tried |
+| | Grand Theft Auto | GTA: London 1969 | Grand Theft Auto 2 |
+|---|---|---|---|
+| Platforms | Windows, macOS | Windows | macOS |
+| Functions found | 6,625 entries, 2,203 bodies (95.7% of `.text`) | 9,954 entries, 5,150 bodies (75.8% of `.text`) | -- |
+| Lifted to C | 0 errors | 0 errors | 0 errors (`gta2.exe`, `dmavideo.dll`, `d3ddll.dll`) |
+| Remaster | Windows: presenter, 720p-4K Hor+, pad, F10, setup. macOS: up to 8192x4096, 60/120 FPS, the city on the GPU, HD textures, effects, HUD | presenter, pad (640x480) | up to 8192x8192, Hor+, 60/120 FPS, HD packs, effects, the 3D view |
+| Network | deathmatch, two copies, loopback and LAN; co-op (Windows) | not tried | shims in place, not tried |
 
-Not yet: saved games, four players at once, co-op's shared score and friendly
-fire ([coop.md](docs/coop.md)), London's widescreen. Details in
-[docs/PROGRESS.md](docs/PROGRESS.md).
+Not yet, or not checked:
+
+- GTA1: four players at once, co-op's shared score and friendly fire
+  ([coop.md](docs/coop.md)); progress saves are checked on macOS, not
+  rechecked on Windows; on macOS, no physical controller tried, and a network
+  game against a Windows copy untried.
+- London 1969: widescreen; its music is CD audio, which the shim does not
+  play; no macOS build yet. London 1961 is not lifted.
+- GTA2: its missions are not validated, nor a physical controller, a network
+  game or visual parity in every scene.
+- **The 3D view:** at 60 FPS it holds the rate (except one 4K drive, 47-50 a
+  second, where 2D also drops to 53-54); it does not hold 120 FPS everywhere
+  (at 4K about 113-119 in the measured walks and drives, lower at an
+  explosion). No night level was reached, and headlights and explosions light
+  nothing in 3D. Cars have no opening doors, broken glass or lights. The GTA
+  III converters were tested against one disc image. **People are stage 1**:
+  only standing, walking and running
+  are models -- the player turns back into a sprite while firing, drivers are
+  not drawn, no weapons are held, GTA2's walk plays about 1.9 times fast, and
+  SWAT, FBI and army stay sprites. Charring is near black, and fire was tuned
+  by eye. **Street objects:** GTA III's lamps light nothing yet; the lamps
+  that cannot stand a GTA III post (ste's and bil's tall ones, those hanging
+  from girders and gantries) and the traffic lights over bil's widest roads
+  are GTA III's heads hung at GTA2's place with no pole (GTA2's own flat pole
+  kept); the lamp tiles painted on a beam or a solid block (bil's beams over
+  the street, ste's sign panels) hang GTA III's heads under the beam, or under
+  the block's top where nothing fits below; no lamp tile stays 2D.
+
+Details in [docs/PROGRESS.md](docs/PROGRESS.md), [docs/macos.md](docs/macos.md)
+and [the GTA2 audit](docs/gta2-remaster-audit.md) (in Portuguese).
+
+### In progress / next
+
+- The night, with light from GTA III's lamps (their positions are already in
+  the street objects' cache).
+- The rest of the effects.
 
 ## Screenshots
 
@@ -235,22 +430,27 @@ popped one argument too many. The game busy-waits on it, so the stack pointer
 climbed four bytes per call until it walked off the top of the simulated stack.
 
 The full log is in [docs/BRINGUP.md](docs/BRINGUP.md), including the theories
-that were confidently wrong.
+that were confidently wrong; the macOS host's own are in
+[docs/macos.md](docs/macos.md).
 
 ## Supported Games
 
 | Game | Year | Executable | Compiler | Status |
 |------|------|-----------|----------|--------|
-| Grand Theft Auto | 1997 | `Grand Theft Auto.exe` (freeware) | MSVC 6.0 | **Playable** |
+| Grand Theft Auto | 1997 | `Grand Theft Auto.exe` (freeware) | MSVC 6.0 | **Playable** (Windows, macOS) |
 | Grand Theft Auto | 1997 | `gtawin.exe` (original) | MSVC 4.2 | Analyzed |
-| GTA London 1969 | 1999 | `gta_uk.exe` | MSVC 5.1 | **Playable** |
+| GTA London 1969 | 1999 | `gta_uk.exe` | MSVC 5.1 | **Playable** (Windows) |
 | GTA London 1961 | 1999 | `GTA_61.exe` | MSVC 5.1 | Analyzed |
-| Grand Theft Auto 2 | 1999 | `gta2.exe` | MSVC 5.1 | Unwrapped and lifted (its own repo, in progress) |
+| Grand Theft Auto 2 | 1999 | `gta2.exe` (freeware) | MSVC 5.1 | **Playable** (macOS) |
 
 All of these share the **Race'n'Chase** engine, written by Mike Dailly at DMA
 Design. GTA1 and London run the identical engine -- London is a mission pack.
+GTA2 evolved it, and draws through Direct3D.
 
-London lifts and builds the same way:
+GTA III is not recompiled here: on macOS its models, read from your own
+Xbox disc, are only drawn in GTA2's 3D view.
+
+London lifts and builds the same way, on Windows:
 
 ```bash
 python tools/lift.py "<London>/gtawin/gta_uk.exe" src/recomp/gen_london69
@@ -262,30 +462,40 @@ cd "<London>/gtawin" && <repo>/build/Release/london.exe gta_uk.exe
 
 ```
 src/
-  engine/       Runtime, IAT bridges, image loader, premap launcher
-  video/        DirectDraw shim, Smacker shim
-  sound/        waveOut mixer replacing the Miles Sound System
-  remaster/     The presenter, high resolution, the pad, settings
-  net/          DirectPlay over TCP; co-op
+  engine/       Windows host: runtime, IAT bridges, image loader, premap launcher
+  video/        DirectDraw shim, Smacker shim (Windows)
+  sound/        waveOut mixer replacing the Miles Sound System (Windows)
+  remaster/     The Windows presenter, high resolution, the pad, settings
+  net/          DirectPlay over TCP; co-op (Windows)
+  macos/        The native macOS host of GTA1 and GTA2: Miles, DirectPlay, the
+                pad, F10, the Metal presenters and effects, GTA2's 3D view
+  macos/hle-patches/  Patches to audited copies of win32hle files (cmake/)
   recomp/gen/           Lifted GTA1   (generated, never committed)
   recomp/gen_london69/  Lifted London (generated, never committed)
+  recomp/gen_gta2/, gen_dmavideo/, gen_d3ddll/
+                        Lifted GTA2 and its two DLLs (generated, never committed)
 tools/
   lift.py          Catalog (pcrecomp disasm32) and lift (pcrecomp drive32)
   patch_gen.py     Post-lift patches: hooks, line patches, a moved table
+  patch_gen_gta2.py, merge_dispatch_gta2.py   GTA2's patches and one dispatch
+  extract_gta2.py  GTA2's freeware installer, opened
+  gta2_assets.py, gta2_hd_pack.py, gta2_font_pack.py   GTA2 HD packs
+  audit_gta2_macos.py, compare_gta2_replay.py   GTA2's audit runs and replays
+  gta3_xbox_cars.py, gta3_xbox_peds.py, gta3_xbox/
+                   GTA III Xbox disc readers and converters
   run.py           Run a build on a private hidden desktop, muted
   net_pair.sh      A network game between two hidden copies
   setup.ps1        Setup.cmd: extract, lift, patch, build
-docs/
-  TECHNICAL.md   Engine, binary, formats, import surface
-  BRINGUP.md     How it gets 0x400000, diagnostics, the fix log
-  PROGRESS.md    Phase-by-phase detail and known gaps
-  remaster.md    The presenter, widescreen, the pad, setup
-  multiplayer.md The network game and the DirectPlay behind it
-  coop.md        Co-op: the design and what the game allows
+setup.sh, build-macos.sh   macOS setup and build
+config/          The GTA2-to-GTA III tables, audit scenarios, PE analyses
+tests/           CTest checks (GTA2's display, 3D view, GTA III readers)
+launcher/        recomp-launcher's installer configuration
+docs/            See below
 ```
 
 The lifted code's CPU contract is pcrecomp's `runtime/recomp32/recomp_types.h`;
-the runtime, bridges and shims here are this project's own. The presenter and
+on macOS the Win32 imports are answered by pcrecomp's `runtime/win32hle`. The
+runtime, bridges and shims here are this project's own. The presenter and
 the controller mapper come from the Gunman Chronicles recomp, the setup script
 from Gunman's and Red Alert 2's.
 
@@ -295,48 +505,74 @@ from Gunman's and Red Alert 2's.
   layout, subsystems, data formats, import surface, MGL notes
 - [docs/BRINGUP.md](docs/BRINGUP.md): how the image gets its original base, the
   diagnostic switches, scripted input, and the full fix log
-- [docs/PROGRESS.md](docs/PROGRESS.md): phase checklists and known gaps
-- [docs/remaster.md](docs/remaster.md): the presenter, high resolution and
-  widescreen (five fixes in the game's own code), the controller, setup
+- [docs/PROGRESS.md](docs/PROGRESS.md): the checklist, phase by phase, with
+  what is measured and the known gaps
+- [docs/remaster.md](docs/remaster.md): the Windows remaster -- the presenter,
+  high resolution and widescreen (five fixes in the game's own code), the
+  controller, setup
 - [docs/multiplayer.md](docs/multiplayer.md): network play, the ten DirectPlay
   methods the game uses, testing two copies
 - [docs/coop.md](docs/coop.md): co-op -- how levels and missions are built, the
   design, what is done and what is not
+- [docs/macos.md](docs/macos.md): the native macOS host -- the installer,
+  building, playing GTA1 and GTA2, every option, GTA2 in 3D and the GTA III
+  converters, with what was measured and the limits
+- [docs/gta2-remaster-audit.md](docs/gta2-remaster-audit.md) (in Portuguese):
+  the GTA2 macOS audit -- the baseline, the evidence for each feature, the
+  runs behind the figures, the limits
+- [docs/gta2-hd-pack.md](docs/gta2-hd-pack.md) (in Portuguese): GTA2's HD
+  pack format and how it is matched to the game
 
 ## License
 
 The code in this repository is released under the [MIT License](LICENSE). That
 covers this project's own source: the runtime, the IAT bridges, the DirectDraw,
-Miles, Smacker and DirectPlay shims, the remaster, the launcher and the tooling.
+Miles, Smacker and DirectPlay shims, the remaster, the macOS host, the GTA III
+converters, the launcher and the tooling.
 
-It does **not** cover Grand Theft Auto. The game's binary, assets and data
-remain the property of their owners and are not distributed here. Neither is the
-lifted C: it is machine-translated from the original executable and carries
-whatever rights the executable does, so it is generated on your machine, from
-your copy, and never checked in.
+It does **not** cover the games. Grand Theft Auto's, GTA2's and GTA III's
+binaries, assets and data remain the property of their owners and are not
+distributed here. Neither is the lifted C: it is machine-translated from the
+original executables and carries whatever rights they do, so it is generated
+on your machine, from your copy, and never checked in. Nor are GTA III's
+models: the converters write them from your own disc into a local folder that
+is never checked in or shipped, and must not be distributed.
 
 ## Legal
 
 This project is for game preservation. You must supply your own copy of the
-game. No copyrighted game assets are included in this repository.
+game. No proprietary game files are included in this repository or its
+installers, and none are downloaded for you.
+
+The GTA III models used by GTA2's 3D view are converted locally, from the
+player's own GTA III Xbox disc, and are never shipped.
 
 Rockstar Games made Grand Theft Auto and Grand Theft Auto 2 freely available
 for years, which is the only reason this project targets them rather than a
-title still being sold. If the rights holders would prefer this not exist, say
-so and it comes down.
+title still being sold. GTA III is not recompiled or distributed here; it is
+only read, from a disc you own. If the rights holders would prefer this not
+exist, say so and it comes down.
 
 ## Credits
 
 The game itself is the work of **DMA Design** -- **Mike Dailly** wrote the
 Race'n'Chase engine this recompilation is built on, and it is a genuinely good
 piece of 1990s engineering to read. Published by BMG Interactive, now
-**Rockstar Games**, who released it as freeware.
+**Rockstar Games**, who released it as freeware. GTA2 and GTA III are DMA
+Design's and Rockstar's too.
 
 Standing on:
 
 - [pcrecomp](https://github.com/sp00nznet/pcrecomp) -- the unified PC static
-  recompilation toolkit this project shares with its siblings
+  recompilation toolkit this project shares with its siblings, and its
+  `win32hle` runtime behind the macOS host
 - [Capstone](https://www.capstone-engine.org/) -- disassembly
+- [SDL2](https://www.libsdl.org/) and [FFmpeg](https://ffmpeg.org/) -- the
+  macOS host's window, input and sound, and GTA2's Bink movies
+- [SMAA](https://github.com/iryoku/smaa) by Jorge Jimenez et al. (MIT) --
+  ported to Metal for the anti-aliasing
+- **GTA 2 Recompiled** (MIT) -- the GTA2 addresses the 3D view starts from,
+  each checked in the lift
 - **SciTech Software** for MGL and **RAD Game Tools** for Smacker and the Miles
   Sound System -- the libraries being stood in for here
 

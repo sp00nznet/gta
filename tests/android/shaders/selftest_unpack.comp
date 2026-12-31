@@ -1,0 +1,23 @@
+#version 450
+// A surface's pixels, in its own format, into an RGBA8 image: d3d_metal.m's "unpack" kernel.
+// k.dim: width, height, pitch (bytes), bits per pixel (16 or 32); k.sh, k.bits: each channel's
+// shift and width (0: absent, read as 1.0). The buffer is read 16 bits at a time
+// (storageBuffer16BitAccess), so a 16-bit pixel is one element and a 32-bit one two.
+#extension GL_EXT_shader_16bit_storage : require
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(set = 0, binding = 0, rgba8) uniform writeonly image2D u_img;
+layout(set = 0, binding = 1, std430) readonly buffer Px { uint16_t h[]; } px;
+layout(push_constant) uniform PK { uvec4 dim; uvec4 sh; uvec4 bits; } k;
+void main() {
+    uvec2 g = gl_GlobalInvocationID.xy;
+    if (g.x >= k.dim.x || g.y >= k.dim.y) return;
+    uint row = g.y * (k.dim.z / 2u);
+    uint v = k.dim.w == 16u ? uint(px.h[row + g.x])
+                            : uint(px.h[row + 2u * g.x]) | (uint(px.h[row + 2u * g.x + 1u]) << 16);
+    vec4 c;
+    for (int i = 0; i < 4; i++) {
+        uint m = (1u << k.bits[i]) - 1u;
+        c[i] = k.bits[i] != 0u ? float((v >> k.sh[i]) & m) / float(m) : 1.0;
+    }
+    imageStore(u_img, ivec2(g), c);
+}

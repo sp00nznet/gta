@@ -1,0 +1,36 @@
+# GTA2 ped -> GTA III ped model, for GTA2's 3D view (mode B with the user's own GTA III Xbox peds).
+# Line: <key> <model> [<model>...]; '#' starts a comment. Names only, no game data.
+# key: a GTA2 ped remap number 0..254, "none" (remap 0xFF, the ped's own colours), "player" (the
+# player's ped) or "default" (any remap not listed); each key at most once. A key may carry "@<set>"
+# (0..2), the ped's sprite set: 0 civilians, 1 the player and gangs, 2 police ("0@2" is remap 0 of
+# police). Lookup: (remap, set), then the plain remap, then "default@<set>". A plain "default" is
+# "default@0": civilians only. A ped nothing matches (SWAT, FBI, army, unseen gangs) stays a sprite. <model> is a GTA III ped
+# name as the peds cache's index.txt lists it (tools/gta3_xbox_peds.py convert). With several models,
+# each ped keeps one of them (a stable pick from its pointer). A ped whose key has no line, with no
+# default line either, stays a sprite. The owner may edit this file.
+
+player  player   # the player is GTA III's player
+none     male01 female01   # remap 0xFF: only the shared traffic driver, seen in cars; any plain civilian
+
+# Police. SWAT, FBI and army remaps were not reached in Task 3: no line, they stay sprites.
+0@2      cop               # the police: remap 0 with sprite set 2. ste's gang record 4 is remap 0 set 1:
+                           # left out, so it stays a sprite (its look is unknown)
+
+# Gangs: the remap is the gang's colour. Task 3 read the records per city (wil 13, 8, 11; ste 5, 7, 8,
+# 22, 0; bil 9, 8, 10, 6) but could not name them, so each pairing is a guess by GTA III gang look.
+8@1      gang01 gang02     # Zaibatsu, in all three cities: GTA III's suited Leone mob look
+13@1     gang13 gang14     # wil gang: street hoods (Loonies, guess)
+11@1     gang07 gang08     # wil gang: Yakuza (guess), GTA III's Yakuza pair
+5@1      gang05 gang06     # ste gang: Diablos pair (Rednecks, guess)
+7@1      gang11 gang12     # ste gang: Cartel pair (guess)
+22@1     gang09 gang10     # ste gang: Yardies pair (guess)
+9@1      gang03 gang04     # bil gang: Triad pair (Russians, guess)
+10@1     gang09 gang10     # bil gang: Yardies pair (guess)
+6@1      gang13 gang14     # bil gang: street hoods (Krishnas, guess)
+
+# Civilians (set 0, remaps 15, 17..21, 31..51): 15 and 17 behave like criminals.
+15@0     criminal01 criminal02       # criminals, by behaviour
+17@0     scum_man scum_wom           # shabby street people, by behaviour
+
+# Every other civilian (set 0): the variety, men, women, old (p_/ct_/li_ types), fat, workers, shoppers.
+default  male01 male02 male03 fatmale01 fatmale02 female01 female02 female03 fatfemale01 fatfemale02 p_man1 p_man2 p_wom1 p_wom2 ct_man1 ct_wom1 li_man1 li_wom1 worker1 docker1 const1 shopper1 shopper2 shopper3 b_man1 b_wom1 st_man st_wom hos_man mod_wom cas_man cas_wom # varied civilians

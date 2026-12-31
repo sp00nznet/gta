@@ -1,0 +1,351 @@
+# GTA2 map furniture -> GTA III street prop, for GTA2's 3D view (mode B with the user's own GTA III Xbox props).
+# Names only, no game data. '#' starts a comment. The owner may edit this file.
+#
+# tile <style> <tile> <one|pair|patch> <model>[,<model>...] <lamp|trunk> [at <u> <v>] [pole <u> <v>]
+#      [below <tile>[,<tile>...]] [yaw <deg>] [heads <u> <v> [<u> <v>]]
+# object <gta2model> <gta3model|-> <whole|damaged|falling|lying|hide|signal|spin|decal> [yaw <deg>]
+#
+# <style> is the style the game loaded (wil, ste, bil); tile numbers are that style's. A tile line replaces that
+# tile where it is a floating lid (a lid over the column's ground, four empty sides) by the model. <model> is a
+# GTA III prop name as the props cache's index.txt lists it (tools/gta3_xbox_props.py convert; the candidates are
+# tools/gta3_xbox/propnames.txt).
+#
+# Lamps: the model's light (the mean of its 2dfx lights) goes on `at`, the lamp head's centre on the tile, and the
+# model is turned so its arm points from `pole` to `at`. `pole` is where the tile's arm or bracket ends: GTA2's own
+# pole or wall (u right, v down, in tile units before the face's flip and rotation; it may lie up to a tile past the
+# edge, where GTA2's pole column is). The model's base is checked where it lands: not on a road, not in a solid
+# block, not off the map, not more than a block from `pole` (reach), and its light within a block of the lid's
+# height (no stretching), and it must not go through a drawn face (a wall, a girder, a deck). `below` lists the flat
+# sides that draw GTA2's pole in the pole point's column; they are hidden when the model is placed. `pair` joins a
+# tile with a same-tile neighbour at the same level into one lamp; `one` places a lamp per tile. `yaw` turns the model
+# about its light after the fit.
+#
+# A lamp that cannot stand (any of those reasons; also a lamp tile whose column has no ground) hangs instead (the
+# owner's "3D pendurado", 2026-12-12): the head of its model alone, no arm and no pole, at its place on the tile, its
+# light on `at` (or on each `heads` point: two heads on one tile, as GTA2 draws a crossbar), the top of the head at
+# the tile's height, turned as the standing lamp would be, its tile hidden and GTA2's own pole kept as it is. The log
+# counts both: why a lamp does not stand, and how many heads hang. Its tile stays only when the model is missing, has
+# no head, or its head alone would go through a wall.
+#
+# A lamp tile on a solid block (a beam, a gantry, a pole column's top: a block with drawn sides, a slope or a ground
+# type, which is no floating lid) always hangs (the owner's "Embaixo da viga", 2026-12-12): its head (or its `heads`
+# two) under the block, the head's top at the block's bottom, lighting the street; under its top instead when nothing
+# can be under it (an open lid or slope, GTA2's pole column's own top block, or a see-through block standing on the
+# ground). Its flat lamp tile is hidden: the block's plain top draws nothing, its sides stay. Its light is the road's
+# under the head. The log counts them apart ("lamp tiles not floating"); a tile stays only for no room and an opaque
+# block, a lamp tile that is not flat, a missing model, or a full pool (none on the three maps).
+#
+# Trees: a `patch` is a 4-connected spread of the canopy tile at one level. The canopy picture is a quarter crown
+# centred on the tile's bottom-right corner (u 1, v 1); the face's flip and rotation take it to a corner of the block.
+# Every block corner that 2 or more of the patch's tiles have as their crown's centre is one GTA2 tree, and gets one
+# GTA III tree, its trunk on that corner, on the ground (no height rule; the foot rule holds). A patch is replaced
+# whole or not at all: if any tree's foot is refused, or a tile shares its crown's centre with no other tile, the
+# whole patch keeps its tiles. A list of models is picked per tree by a hash of its corner.
+#
+# Points, poles and heights: Task 3's findings (texels measured per tile; poles found in the map). Models: chosen
+# by comparing renders of the GTA III candidates with the tile images (work/o5/ in the main checkout). Heights of
+# the candidates' lights over their base, in blocks: lamppost1 1.25, lamppost3 1.42, streetlamp2 1.02,
+# doublestreetlght1 1.91, lamppost2 2.07; their arm (light to pole) 0.23, 0.48, 0.17 apart (two globes, no arm),
+# 0.55, two arms of 0.55.
+
+# ---- wil ----------------------------------------------------------------------------------------------------------
+
+# 203: a lamp head on a bracket from a building wall (head 0.30 off the wall, 1-2 blocks over the pavement). A
+# mirrored pair is one lamp: the housing runs on over the shared edge, two brackets into the same wall. lamppost1,
+# a single head on a short curved arm: its pole stands against the wall (0.07 off it) and the head hangs where
+# GTA2's does. lamppost3's longer arm (0.48) would put its pole inside the wall; doublestreetlght1 (0.55) is refused
+# as no ground (its base lands in the building). The pole point is nudged 0.05 off the wall into the lamp's own
+# cell. No GTA2 pole to hide. The 4 pairs that cannot stand (3 too high, 1 over the road) hang lamppost1's head.
+# The 30 on solid blocks (Task 12) hang one head each: 9 under their block (opaque-sided blocks and 4 field blocks with
+# air under them), 13 under an open lid (slope code 63), 8 under their own top (see-through, on the ground).
+tile wil 203 pair lamppost1 lamp at 0.82 0.30 pole 0.90 0.05
+
+# 737: a wide fixture with four bulbs in a row, hanging from a bar along a building wall (0.30 off the wall, 1-2
+# blocks up). streetlamp2, two globes on a crossbar, turned a quarter so its globes run along the wall like the
+# bulbs; its post stands under the fixture on the pavement. No GTA2 pole to hide. The 7 tall ones (4 blocks up, too
+# high to stand) hang streetlamp2's crossbar and two globes, the four-bulb bar matched here (Ruling AG): the one lamp
+# that hangs neither doublestreetlght1's nor lamppost1's head. The 13 on solid blocks (Task 12) hang the crossbar under
+# their block (2), under an open lid (3) or under their own top (8: 7 on the ground, 1 on a block with a lid).
+tile wil 737 one streetlamp2 lamp at 0.49 0.30 pole 0.49 0.05 yaw 90
+
+# 750: a cobra head on a straight arm from a pole column (flat side 757, on a median) half a block past the bottom
+# edge. doublestreetlght1, a straight arm to a cobra head, its pole in GTA2's pole column. None stands (most are 4
+# blocks up): all 199 hang the cobra head alone at their place, GTA2's pole column kept (173 too high, 21 with no
+# ground at the foot, 3 through a wall, 1 road, 1 solid). The 15 on solid blocks (Task 12) hang the cobra head under
+# their lid: 9 on GTA2's pole column's own top block (its sides 757), 2 under an open slope (code 2), 4 under their own
+# top (see-through, on the ground).
+tile wil 750 one doublestreetlght1 lamp at 0.49 0.62 pole 0.49 1.50 below 757
+
+# 856: the canopy, a bare-branched broadleaf crown seen from above, a quarter per tile (its centre on the tile's
+# bottom-right corner): four tiles turned and mirrored round a shared corner draw one GTA2 tree, 1.75 blocks across
+# (branches out to 0.87 block from the centre), one level over field. The GTA III broadleaf trees of that size, mixed
+# per tree: veg_tree1 (crown 1.56 x 1.48 blocks, 2.37 tall), veg_treea3 (1.61 x 1.44, 2.45), veg_treenew08 (1.44 x
+# 1.55, 2.36), veg_treenew16 (1.43 x 1.55, 1.85). Left out: veg_tree3, veg_treeb1, veg_treea1 (2.2 to 4.3 across, they
+# would grow into the next GTA2 tree, 2 blocks away), the small ones (the other veg_treenew*, vegclubtree01,
+# condotree01: 1.3 across or less) and the conifers (pinetree_wide 0.9 across, pinetree_narrow 0.35, vegclubtree02,
+# vegpathtree): GTA2's crown is a broadleaf one. One tree per GTA2 crown: wil 72, ste 364, bil 119. Renders and the
+# placement over the real map: work/o8/.
+tile wil 856 patch veg_tree1,veg_treea3,veg_treenew08,veg_treenew16 trunk
+
+# ---- ste ----------------------------------------------------------------------------------------------------------
+
+# 96: two heads on a crossbar, a bracket to the bottom edge. Most hang from a pole column (flat side 97) whose other
+# side carries a second 96 (one GTA2 lamp = pole + 2 tiles), the rest from sign gantries over the road. `one`: the
+# two lamps of a pole are not neighbours, and two 96 neighbours are two lamps on a gantry. doublestreetlght1: its
+# 0.55 arm puts its pole in GTA2's pole column, two of them back to back on a two-armed pole, as GTA2 draws it
+# (lamppost2, the GTA III double lamp, has its pole under the heads: on the road there). One head for two when it
+# stands. Most cannot stand: from gantries over the road (road) or 3 blocks up (height, light 1.91). All 417 of those
+# hang two cobra heads each, on the crossbar's two heads (`heads`), GTA2's pole kept (208 road, 192 height, 9 no
+# ground, 4 solid, 4 through a wall). The 22 on sign panels (Task 12: open slopes, codes 41-43, rising away from
+# their crossbar) hang their two heads under the panel, the head's top at the panel's lowest height over it: 44 heads.
+tile ste 96 one doublestreetlght1 lamp at 0.50 0.79 pole 0.50 1.50 below 97 heads 0.30 0.79 0.70 0.79
+
+# 98: a cobra head on a long straight arm from a pole column (flat side 97) half a block past the left edge.
+# doublestreetlght1, the straight arm and cobra head; its arm is shorter than GTA2's (0.55 of 1.09), so its pole
+# lands in the lamp's own cell, over the road for 16 of ste's 17 98s: refused as road (the last by height). All 17
+# hang the cobra head alone, pointing from GTA2's pole column over the road. The 3 on GTA2's pole column's own top block
+# (Task 12, its sides 97) hang the cobra head under their lid.
+tile ste 98 one doublestreetlght1 lamp at 0.59 0.49 pole -0.50 0.50 below 97
+
+# 526: the canopy, the same picture as wil 856 (the same trees). ste's parks and fields have the most: 1449 tiles.
+tile ste 526 patch veg_tree1,veg_treea3,veg_treenew08,veg_treenew16 trunk
+
+# ---- bil ----------------------------------------------------------------------------------------------------------
+
+# 576: the same picture as ste 96, the pole's flat side is 577. Most hang 4-5 blocks up, too high to stand: all 208
+# that cannot stand hang two heads each, as ste 96 (176 height, 20 no ground, 11 through a wall, 1 solid). The 314 on
+# beams and blocks (Task 12) hang two heads each, 628: 274 under the beam (the beams of side 591 over the road, every
+# cell a lamp), at the crossbar's two points of every cell; 8 under their lid on GTA2's pole column's own top block (its
+# sides 577); 32 under their own top (see-through blocks of side 21 or 843, on the ground).
+tile bil 576 one doublestreetlght1 lamp at 0.50 0.79 pole 0.50 1.50 below 577 heads 0.30 0.79 0.70 0.79
+
+# 578: the same picture as ste 98, pole 577. As there, the base lands in the lamp's own cell, over the road for 54
+# of the 64: refused as road. The 55 that cannot stand (54 road, 1 height) hang the cobra head alone. The 53 on solid
+# blocks (Task 12) hang it under their lid: 16 open lids (slope code 63), 37 on GTA2's pole column's own top block.
+tile bil 578 one doublestreetlght1 lamp at 0.59 0.49 pole -0.50 0.50 below 577
+
+# 895: a lamp head on a diagonal bracket from a building wall at the left edge (head at the top left, 0.30 from the
+# bracket's end). A wall lamp like wil 203: lamppost1, its pole against the wall. The pole point is nudged 0.05
+# along the bracket off the wall. The 71 high ones (3-5 blocks) are too high to stand and hang lamppost1's head. The
+# one on a solid block (Task 12, at (57, 68, 5)) hangs it under its own top (see-through, on the ground).
+tile bil 895 one lamppost1 lamp at 0.22 0.06 pole 0.04 0.23
+
+# 219: the canopy, the same picture as wil 856 (the same trees).
+tile bil 219 patch veg_tree1,veg_treea3,veg_treenew08,veg_treenew16 trunk
+
+# ---- not tiles --------------------------------------------------------------------------------------------------
+
+# Traffic lights: not a tile in any style (Task 3). GTA2 draws them as code objects made by the junction code: kind
+# 170, the housing (sprite frame 548), and kind 255, the lamp bar (frames 549, 550, 551: red, green, amber). They
+# come in as loose objects (an `object` line, trafficlight1) with the stage 3 objects.
+#
+# Not lamps (Task 3, no line): ste 55, 891, 892 and bil 830, 886 are overhead wires; ste 54, bil 888 and wil 150
+# are wire anchors.
+
+# ---- loose objects (stage 3) ------------------------------------------------------------------------------------
+
+# A sprite of type 4 (a code object) or 5 (a map object) is drawn with the line of its object's GTA2 model (the kind,
+# [obj+0x18]); a model with no line keeps its card, and GTA2_3D_CHECK=props counts those cards by model every 5 s.
+# GTA2 turns a hit object into another model (a cone 3 -> 155 falling -> 53 lying, research section 4), so each
+# state has its own line. The pose: whole, the model upright; damaged, its damaged atomic (GTA III's broken or
+# fallen version, upright); lying, tipped 90 degrees over its front bottom edge toward the sprite's heading (the
+# damaged atomic when it has one, else the whole); falling, the same tip by a fall's fraction, which GTA2 does not
+# keep (the countdown that was to give it reads 0 through a cone's whole fall, Task 9): a falling state is drawn
+# lying at once, so the lines below say lying; hide, nothing and no card; signal, the traffic light (below); spin, a
+# pickup (below); decal, no model: GTA2's own card laid flat on the ground (its model is '-'). hide, signal, spin and
+# decal take no yaw.
+# yaw turns the model about its vertical first (from its +X toward its +Y): a long object whose GTA III length runs
+# along its Y (the barrier, the bench) is turned 90 so that it lies across the sprite, as GTA2's picture does. The
+# model stands with its box's bottom on the sprite's place, its +Y along the sprite's heading, at GTA III's own size.
+# Models: chosen by looking at renders of the GTA III candidates (work/o9/ in the main checkout) beside GTA2's
+# sprite frames. A state with no GTA III counterpart (squashed boxes, crate splinters, a parcel bursting, the bin
+# lid and the hydrant lid) is flat on the ground in GTA2's picture: a decal (the remains, below).
+
+# Cone: 3 standing, 155 falling (GTA2's frames 1-3, a third to a whole second), 53 lying. trafficcone has one
+# atomic: it is tipped.
+object 3 trafficcone whole
+object 155 trafficcone lying
+object 53 trafficcone lying
+
+# Bin (a round grey dustbin): 7, and 157 while a hit sends it sliding (the same frames). bin1, GTA III's street litter
+# bin, of the same size (wastebin is a small wire basket). GTA2 shows its tipping in the frame (frames 1-3 of the
+# same model), not in the model: the GTA III bin stays upright.
+object 7 bin1 whole
+object 157 bin1 whole
+
+# Cardboard boxes (4; squashed 52 keeps its card); the brown box that tumbles (14, then 57 tumbling, 58 on its side);
+# the wooden crate (12; splintering 50 and splinters 51 keep their cards). The parcels (23) have no exact GTA III
+# match; the nearest is cardboardbox4, a plain closed box (43 bursting, 44 burst keep cards).
+object 4 cardboardbox whole
+object 14 cardboardbox2 whole
+object 57 cardboardbox2 lying
+object 58 cardboardbox2 lying
+object 12 woodenbox whole
+object 23 cardboardbox4 whole
+
+# Oil drum (16, grey; 61 falling on its side, 62 lying): barrel2, the grey-blue drum (barrel1, 3 and 4 are yellow,
+# rust red and the red explosive one).
+object 16 barrel2 whole
+object 61 barrel2 lying
+object 62 barrel2 lying
+
+# Fire hydrant (19) and the one opened (20, its lid gone: GTA III's hydrant has no open version).
+object 19 fire_hydrant whole
+object 20 fire_hydrant whole
+
+# Park bench (22; 45 tipping over, 46 tipped): parkbench1, turned across the sprite. It has a damaged atomic (a
+# broken bench), which the fallen states take.
+object 22 parkbench1 whole yaw 90
+object 45 parkbench1 damaged yaw 90
+object 46 parkbench1 damaged yaw 90
+
+# Roadworks barrier (21, red and white; 47 falling, 48 down): roadworkbarrier1, the red and white striped board on
+# two legs, turned across the sprite.
+object 21 roadworkbarrier1 whole yaw 90
+object 47 roadworkbarrier1 lying yaw 90
+object 48 roadworkbarrier1 lying yaw 90
+
+# Newspaper dispenser (15; 59, 60 hit): papermachn01, with its damaged atomic for the hit states.
+object 15 papermachn01 whole
+object 59 papermachn01 damaged
+object 60 papermachn01 damaged
+
+# Tyre (17, lying flat; 63 rolling): junk_tyre, a tyre lying flat.
+object 17 junk_tyre whole
+object 63 junk_tyre whole
+
+# Payphone (code objects: 163 and its script clones 176, 178, 180; 164 ringing, frames 511-512). phonebooth1, GTA III's
+# payphone on a post; its face is its -Y side, turned to face the sprite's heading (away from the wall).
+object 163 phonebooth1 whole yaw 180
+object 164 phonebooth1 whole yaw 180
+object 176 phonebooth1 whole yaw 180
+object 178 phonebooth1 whole yaw 180
+object 180 phonebooth1 whole yaw 180
+
+# Traffic light: not a tile in any style (Task 3). GTA2 draws it as two code objects made by the junction code
+# (sub_004C3C70): kind 170, the housing (frame 548), hanging 2 blocks over the road at a junction's mouth, and kind
+# 255, the lamp bar (frames 549, 550, 551: red, green, amber), 0.094 block ahead of it. 170 becomes trafficlight1
+# (signal): its pole stands on the pavement beside the road, across the signal's facing, and its arm reaches back
+# over the road so that its heads hang at the signal's line. Refused, the card kept, when no pole can stand with
+# the heads within a block of GTA2's housing (the pole then at most the arm plus a block away: about 2.27 blocks
+# for trafficlight1), or when the heads would hang more than a block off its height. Refused for the reach alone
+# (bil's six over the six-lane road under the railway), its heads alone are drawn, no pole and no arm, hung at the
+# card's middle with the same heading (the owner's "3D pendurado"), and lit as below. 255 has no line: when its
+# housing is drawn as the model, the lamp its frame lights (549 red the top, 551 amber the middle, 550 green the
+# bottom, of the head facing its way) is drawn lit, a lens-sized disc on that lamp in the frame's own colour, and
+# its card left out (the owner's rule: nothing stays 2D). With no such lamp (another frame, the frame's texels not
+# at hand, a head without three lights) its card moves to the model's heads; with the housing's card it stays.
+object 170 trafficlight1 signal
+
+# Every model drawn gets GTA III's blob shadow (shad_ped, its box seen from above) when "3D effects" is gta3; a decal
+# has none.
+
+# ---- flat remains and unknown kinds: decals (Task 9b) -----------------------------------------------------------
+
+# What lies flat in GTA2's own picture, with no GTA III model of its kind, is its card laid on the ground, not
+# standing (the owner's rule: nothing stays a standing card in the 3D view). Squashed boxes (52), the crate
+# splintering and its splinters (50, 51), the parcels bursting and burst (43, 44), the rubbish pile scattering and
+# spread (6, 151, 152), the bin lid lying and sliding (1, 158), the hydrant lid spinning and rolling (18, 49).
+object 52 - decal
+object 50 - decal
+object 51 - decal
+object 43 - decal
+object 44 - decal
+object 6 - decal
+object 151 - decal
+object 152 - decal
+object 1 - decal
+object 158 - decal
+object 18 - decal
+object 49 - decal
+
+# 2: a grey concrete slab (map object frame 21, 36 x 12 px: 0.56 x 0.19 block), 9 placed by wil's script at a block's
+# edge, turned 0 or 90 (GTA2's own name for the model is BOLLARD). GTA III has nothing of that shape: bollard is a
+# post 0.08 block across, slab_block a cube 0.57 on a side, the barriers metal fences 1 to 1.9 long. A decal.
+object 2 - decal
+
+# Code objects seen as cards in the recon runs (Task 9's 5 s lines), identified by their frames (code_object group)
+# and their motion in those logs: 149, a grey thing 22 x 16 px (frame 0) that moves along the road behind the player
+# in ste, of no GTA III kind; 287-293, the gangs' signs on a red plate (frames 294-300: loonies, scientists, Zaibatsu,
+# rednecks, yakuza, Krishna, Russians), one at a time at a block's middle. Flat on the ground as GTA2 draws them.
+#
+# No line here, on purpose: 254 and 265 are bullets in flight (254: frames 15-17, a dot 2 px across) and 120 is the
+# same bullet object after its hit (the game turns a 254 into 120: frames 524-527, a red streak that fades over 45
+# ticks). They belong to the shots plan (docs/superpowers/plans/2026-12-11-gta2-3d-shots-gta3.md), whose tracer and
+# impact replace them; until those land they draw as their cards.
+object 149 - decal
+object 287 - decal
+object 288 - decal
+object 289 - decal
+object 290 - decal
+object 291 - decal
+object 292 - decal
+object 293 - decal
+
+# ---- collectables and floor items (stage 3, Task 9b: the spec's "Coletáveis e chão") ---------------------------
+
+# The pickups turn about their vertical and bob by the screen clock (spin: a turn and a bob every 2.048 s, the bob
+# 0.05 block), as GTA III's do, scaled so that the model's longer side across is as long as the longest side of
+# GTA2's image for the kind seen this level (as drawn, its opaque part: the owner's "maior"; the largest, steady
+# through GTA2's spin frames), and lit by a fixed light of their own (G3O_PICKUP_LIGHT) in place of the prelight and
+# the lid's, so that a model with none (the weapons, the mines pickup) is not near black (the owner's "claro"; the
+# mine a car drops, 10, is not a pickup: with no prelight either, it takes its card's own light). GTA2's
+# collectables are code objects 200-244 (8-frame spins,
+# the frames looked at: weapons 18-105, vehicle weapons 106-141, power-up discs 151-254); 211-214, 219-227 and
+# 241-244 are placeholder letters (L-O, E-M, N-Q) no level places: no line.
+
+# Weapons: the GTA III weapon of the same kind (default.ide's names). One with no GTA III counterpart takes the gun
+# GTA III's people hold for it in their hands (gta2_peds3d_arms.c), so that a pickup and the gun then held agree:
+# the electrogun (203) and the dual pistol (210) colt45, the silenced machine gun (209) uzi, the electro-baton (207)
+# bat.
+object 200 colt45 spin
+object 201 uzi spin
+object 202 rocket spin
+object 203 colt45 spin
+object 204 molotov spin
+object 205 grenade spin
+object 206 shotgun spin
+object 207 bat spin
+object 208 flame spin
+object 209 uzi spin
+object 210 colt45 spin
+
+# Vehicle weapons (215-218). The car bomb takes GTA III's car-bomb weapon, bomb (its remote detonator); the oil
+# slick's green can has no GTA III counterpart: barrel2, the drum, the nearest by look (and GTA2's own oil drum, 16);
+# the car mines GTA III's mine; the vehicle machine gun (an orange gun with a grip and a stock, as compact as the
+# S-Uzi's picture) uzi.
+object 215 bomb spin
+object 216 barrel2 spin
+object 217 mine spin
+object 218 uzi spin
+
+# Power-ups (228-240): GTA III's pickup icons of the same kind, health (230, the heart), bodyarmour (231, the shield),
+# bribe (233, the cop bribe's dollar), adrenaline (234, invulnerability: the same pill); the rest have no GTA III
+# counterpart and take bonus: the multiplier (228), the extra life (229), get out of jail free (232), double damage
+# (235), fast reload (236), electrofingers (237), respect (238), invisibility (239) and instant gang (240).
+object 228 bonus spin
+object 229 bonus spin
+object 230 health spin
+object 231 bodyarmour spin
+object 232 bonus spin
+object 233 bribe spin
+object 234 adrenaline spin
+object 235 bonus spin
+object 236 bonus spin
+object 237 bonus spin
+object 238 bonus spin
+object 239 bonus spin
+object 240 bonus spin
+
+# The GTA2 tokens (266, the "GTA2" coin) take GTA III's hidden package, package1; the kill frenzy skulls (286)
+# killfrenzy; the briefcase (175, a case on a disc) GTA III's briefcase.
+object 266 package1 spin
+object 286 killfrenzy spin
+object 175 briefcase spin
+
+# Mines (10: a blue disc with a cross, dropped by a car's mines; it lies on the road, it does not spin): GTA III's
+# mine (generic.ide 1324), with no prelight on the disc, so lit as GTA2 lights its card. Oil (8, the slick spreading; 9, the slick): GTA III has no oil slick; GTA2's own picture,
+# seen from above, is the slick: a decal.
+object 10 mine whole
+object 8 - decal
+object 9 - decal

@@ -1,0 +1,21 @@
+# GTA III ped animation groups: which clips of anim/ped.ifp a ped of each
+# group walks, runs, sprints and idles with. Names only (the table is code in
+# the game, not data; this is what re3's description of it gives, checked
+# against the names that exist in ped.ifp). One group per line:
+#   <group> walk=<anim> run=<anim> sprint=<anim> idle=<anim>
+# The groups are those of default.ide's peds, and "player".
+man        walk=walk_civi        run=run_civi        sprint=sprint_civi  idle=idle_stance
+player     walk=walk_player      run=run_player      sprint=sprint_civi  idle=idle_stance
+gang1      walk=walk_gang1       run=run_gang1       sprint=sprint_civi  idle=idle_stance
+gang2      walk=walk_gang2       run=run_gang1       sprint=sprint_civi  idle=idle_stance
+oldman     walk=walk_old         run=run_civi        sprint=sprint_civi  idle=idle_stance
+fatman     walk=walk_fat         run=run_civi        sprint=sprint_civi  idle=idle_stance
+oldfatman  walk=walk_fatold      run=run_fatold      sprint=sprint_civi  idle=idle_stance
+shuffle    walk=walk_shuffle     run=run_civi        sprint=sprint_civi  idle=idle_stance
+woman      walk=woman_walknorm   run=woman_run       sprint=woman_runpanic  idle=woman_idlestance
+oldwoman   walk=woman_walkold    run=woman_run       sprint=woman_runpanic  idle=woman_idlestance
+busywoman  walk=woman_walkbusy   run=woman_run       sprint=woman_runpanic  idle=woman_idlestance
+sexywoman  walk=woman_walksexy   run=woman_run       sprint=woman_runpanic  idle=woman_idlestance
+shopping   walk=woman_walkshop   run=woman_run       sprint=woman_runpanic  idle=woman_idlestance
+# fatwoman has no clip of its own in ped.ifp: it uses woman's (a woman's run and idle; man's would be the wrong build)
+fatwoman   walk=woman_walknorm   run=woman_run       sprint=woman_runpanic  idle=woman_idlestance

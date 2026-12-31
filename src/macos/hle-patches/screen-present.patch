@@ -1,0 +1,84 @@
+--- a/screen.c
++++ b/screen.c
+@@ -27,6 +27,7 @@
+ #include <SDL2/SDL_ttf.h>
+ #include <SDL2/SDL_vulkan.h>
+ #include "win32hle.h"
++#include "gta2_hle_extensions.h"
+ #ifdef __EMSCRIPTEN__
+ #include <emscripten.h>
+ #endif
+@@ -46,6 +47,12 @@
+ static int g_tex_w, g_tex_h, g_tex_fmt;
+ static unsigned g_shown_seq = ~0u;
+ static uint32_t g_last_present;
++int (*hle_screen_filter_hook)(const uint8_t **px, int w, int h,
++                              int *pitch, int *bpp, const uint32_t *pal);
++void hle_screen_filter_refresh(void) { g_shown_seq = ~0u; g_last_present = 0; }
++int (*hle_screen_gpu_hook)(void *encoder, int w, int h);
++int (*hle_screen_gpu_size_hook)(int w, int h, int dw, int dh, int *tw, int *th);
++static int g_tex_gpu;                                    /* g_tex is a render target the GPU fills */
+ static uint32_t g_hold_until;                        /* hle_screen_hold: the host presents until then */
+ static int held(void) { return g_hold_until && (int32_t)(hle_ticks_ms() - g_hold_until) < 0; }
+ static int g_headless, g_fullscreen;
+@@ -301,7 +308,10 @@
+     if (!flip && seq == g_shown_seq && now - g_last_present < 250) return;
+     if (!flip && now - g_last_present < 15) return;
+     g_shown_seq = seq, g_last_present = now;
+-    if (hle_screen_frame_hook) hle_screen_frame_hook(px, w, h, pitch, bpp);
++    int gpu = g_ren && hle_screen_gpu_hook && hle_screen_gpu_hook(NULL, w, h) > 0;   /* the frame is a texture */
++    if (!gpu && hle_screen_filter_hook && hle_screen_filter_hook(&px, w, h, &pitch, &bpp, pal) < 0) return;
++    /* A texture: px is not the picture, so no recorder and no CPU layers. */
++    if (!gpu && hle_screen_frame_hook) hle_screen_frame_hook(px, w, h, pitch, bpp);
+     if (!g_ren) return;
+ #ifdef __EMSCRIPTEN__
+     /* The page draws the frame with WebGL on its own thread (index.html's
+@@ -345,25 +355,40 @@
+     }
+ #endif
+     int hd = 0, ov = 0, ovx = 0, ovy = 0, ovw = 0, ovh = 0;
+-    if (bpp == 16 && hle_screen_overlay_hook) {        /* 1x base scaled on the GPU + an Nx overlay */
++    if (!gpu && bpp == 16 && hle_screen_overlay_hook) {   /* 1x base scaled on the GPU + an Nx overlay */
+         if (g_ov_n < (size_t)w * h * 9) {              /* sized for the largest scale (3x) */
+             free(g_ov); g_ov_n = (size_t)w * h * 9; g_ov = (uint32_t *)calloc(g_ov_n, 4);
+             if (g_ov_tex) { SDL_DestroyTexture(g_ov_tex); g_ov_tex = NULL; }
+         }
+         ov = g_ov ? hle_screen_overlay_hook(px, pitch, w, h, g_ov, &ovx, &ovy, &ovw, &ovh) : 0;
+     }
+-    if (!ov && bpp == 16 && hle_screen_compose_hook) { /* the old full 2x compose (other titles) */
++    if (!gpu && !ov && bpp == 16 && hle_screen_compose_hook) {   /* the old full 2x compose (other titles) */
+         if (g_hd_n < (size_t)w * h * 4) { free(g_hd); g_hd_n = (size_t)w * h * 4; g_hd = (uint32_t *)malloc(g_hd_n * 4); }
+         hd = g_hd && hle_screen_compose_hook(px, pitch, w, h, g_hd);
+     }
+-    int fmt = bpp == 16 && !hd ? SDL_PIXELFORMAT_RGB565 : SDL_PIXELFORMAT_RGB888;
++    int fmt = gpu ? SDL_PIXELFORMAT_ARGB8888 : bpp == 16 && !hd ? SDL_PIXELFORMAT_RGB565 : SDL_PIXELFORMAT_RGB888;
+     int tw = hd ? 2 * w : w, th = hd ? 2 * h : h;
+-    if (!g_tex || g_tex_w != tw || g_tex_h != th || g_tex_fmt != fmt) {
+-        if (g_tex) SDL_DestroyTexture(g_tex);
+-        g_tex = SDL_CreateTexture(g_ren, (Uint32)fmt, SDL_TEXTUREACCESS_STREAMING, tw, th);
+-        g_tex_w = tw, g_tex_h = th, g_tex_fmt = fmt;
++    if (gpu && hle_screen_gpu_size_hook) {               /* a texture may come at the size it is shown at */
++        int ww, wh, dw = w, dh = h;
++        SDL_GetRendererOutputSize(g_ren, &ww, &wh);
++        if (g_mode != 4) {                               /* integer: whole multiples, as is */
++            if ((long long)ww * h > (long long)wh * w) dh = wh, dw = (int)((long long)wh * w / h);
++            else dw = ww, dh = (int)((long long)ww * h / w);
++        }
++        hle_screen_gpu_size_hook(w, h, dw, dh, &tw, &th);
+     }
+-    if (hd) {
++    if (!g_tex || g_tex_w != tw || g_tex_h != th || g_tex_fmt != fmt || g_tex_gpu != gpu) {
++        if (g_tex) SDL_DestroyTexture(g_tex);
++        g_tex = SDL_CreateTexture(g_ren, (Uint32)fmt, gpu ? SDL_TEXTUREACCESS_TARGET : SDL_TEXTUREACCESS_STREAMING, tw, th);
++        g_tex_w = tw, g_tex_h = th, g_tex_fmt = fmt, g_tex_gpu = gpu;
++    }
++    if (gpu) {                                           /* the hook draws the frame into g_tex, in SDL's own pass */
++        SDL_SetRenderTarget(g_ren, g_tex);
++        void *enc = g_tex ? SDL_RenderGetMetalCommandEncoder(g_ren) : NULL;
++        int drawn = hle_screen_gpu_hook(enc, enc ? tw : 0, enc ? th : 0) > 0;   /* no encoder: (NULL, 0, 0) */
++        SDL_SetRenderTarget(g_ren, NULL);
++        if (!drawn) return;                              /* the hook falls back to frames in memory */
++    } else if (hd) {
+         SDL_UpdateTexture(g_tex, NULL, g_hd, tw * 4);
+     } else if (bpp == 8) {
+         if (g_conv_n < (size_t)w * h) { free(g_conv); g_conv_n = (size_t)w * h; g_conv = (uint32_t *)malloc(g_conv_n * 4); }

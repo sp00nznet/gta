@@ -1,0 +1,72 @@
+--- a/ddraw.c
++++ b/ddraw.c
+@@ -93,6 +93,12 @@
+ int (*hle_dd_blit_hook)(surf_t *d, int dl, int dt, int dr, int db, surf_t *s, int sl, int st, int sr, int sb,
+                         int keyed, uint32_t klo, uint32_t khi);
+ const uint8_t *(*hle_dd_frame_hook)(surf_t *primary);
++/* GTA2 build: a lock the renderer guards itself (d3d_metal.m's lazy locks):
++ * 1 if it keeps the pixels right for whatever touches them while locked. */
++int (*hle_dd_lock_hook)(surf_t *s);
++void (*hle_dd_unlock_hook)(surf_t *s);
++/* GTA2 build: a colour fill the renderer draws itself, 1 if it did. */
++int (*hle_dd_fill_hook)(surf_t *d, int l, int t, int r, int b, uint32_t colour);
+ #define ACCESS() do { if (hle_dd_access_hook) hle_dd_access_hook(); } while (0)
+ #define TOUCH(s) do { if (hle_dd_sync_hook && (s)) hle_dd_sync_hook(s); } while (0)
+ 
+@@ -307,6 +313,7 @@
+                                   { 2560, 1080 }, { 2560, 1440 }, { 2560, 1600 }, { 3440, 1440 }, { 3840, 1600 },
+                                   { 3840, 2160 } };
+ #define NMODES ((int)(sizeof g_modes / sizeof *g_modes))
++int hle_dd_extra_mode_w, hle_dd_extra_mode_h;
+ int hle_dd_modes(int dw, int dh, int (*out)[2]) {      /* the table, with the display's size in its place */
+     int n = 0;
+     if (dw < 640 || dh < 480 || dw > 3840 || dh > 2160) dw = 0;
+@@ -316,6 +323,17 @@
+             dw = 0;
+         }
+         out[n][0] = g_modes[i][0], out[n++][1] = g_modes[i][1];
++    }
++    /* GTA2 build: the size the player chose (--res, F10), offered too when
++     * the table lacks it - 5K, or any custom size - in its place in order. */
++    int w = hle_dd_extra_mode_w, h = hle_dd_extra_mode_h, at;
++    if (w >= 640 && h >= 480 && n < HLE_DD_MAX_MODES) {
++        for (at = 0; at < n && !(out[at][0] == w && out[at][1] == h); at++) {}
++        if (at == n) {
++            while (at > 0 && (out[at - 1][0] > w || (out[at - 1][0] == w && out[at - 1][1] > h)))
++                out[at][0] = out[at - 1][0], out[at][1] = out[at - 1][1], at--;
++            out[at][0] = w, out[at][1] = h, n++;
++        }
+     }
+     return n;
+ }
+@@ -582,8 +600,11 @@
+     int dl, dt, dr, db;
+     get_rect(A32(1), d, &dl, &dt, &dr, &db);
+     if (fl & DDBLT_COLORFILL) {
+-        TOUCH(d);
+-        fill(d, dl, dt, dr, db, fx ? MEM32(fx + 80) : 0);
++        uint32_t c = fx ? MEM32(fx + 80) : 0;
++        if (!(hle_dd_fill_hook && hle_dd_fill_hook(d, dl, dt, dr, db, c))) {
++            TOUCH(d);
++            fill(d, dl, dt, dr, db, c);
++        }
+         RET(DD_OK, 6);
+     }
+     if (!s) RET(DD_OK, 6);                               /* a raster op with no source: nothing to do here */
+@@ -706,7 +727,7 @@
+ static void sf_Lock(void) {                              /* (this, rect, &desc, flags, event) */
+     ACCESS();
+     surf_t *s = S(A32(0));
+-    TOUCH(s);
++    if (!(hle_dd_lock_hook && hle_dd_lock_hook(s))) TOUCH(s);
+     s->gen++;                                            /* whatever the game writes, from now */
+     uint32_t d = A32(2);
+     if (!d) RET(DDERR_INVALIDPARAMS, 5);
+@@ -747,6 +768,7 @@
+     surf_t *s = S(A32(0));
+     if (s->locks) s->locks--;
+     mark(s);
++    if (hle_dd_unlock_hook) hle_dd_unlock_hook(s);
+     RET(DD_OK, 2);
+ }
+ static void sf_UpdateOverlay(void) { RET(DDERR_UNSUPPORTED, 6); }

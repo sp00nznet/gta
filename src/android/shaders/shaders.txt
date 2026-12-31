@@ -1,0 +1,54 @@
+# GTA2 on Android (docs/android.md): the game's shaders, GLSL 450, built on the Mac.
+# One shader per line:
+#   <name> <stage vert|frag|comp> <file> [-DNAME=VALUE ...]
+# <file> is relative to this folder; '#' starts a comment. cmake/Gta2Android.cmake's
+# gta2_android_spirv runs each line through
+#   glslangValidator --target-env vulkan1.3 -S <stage> [-D...]  ->  spirv-opt -O
+#   ->  spirv-val --target-env vulkan1.3  ->  tools/android/spv_embed.py
+# into build-android/gta2-android-spv/<name>.spv.h, which defines
+# gta2_spv_<name>[] and gta2_spv_<name>_size (bytes). Names are unique across this list
+# and tests/android/shaders/shaders.txt. Local arrays stay at 4 elements or fewer.
+# Direct3D (d3d_vulkan.c): d3d_metal.m's Metal shaders, entry point for entry point.
+d3d_vert         vert d3d.vert
+d3d_frag         frag d3d.frag
+d3d_dist_frag    frag d3d.frag -DDIST=1
+clear_frag       frag clear.frag
+clear_dist_frag  frag clear.frag -DDIST=1
+blit_frag        frag blit.frag
+blit_dist_frag   frag blit.frag -DDIST=1
+pack_comp        comp pack.comp
+unpack_comp      comp unpack.comp
+keycopy_comp     comp keycopy.comp
+# 3D view (stage 3: city, water, sprites, cars, peds, props, fx, shadows, glows, coronas, sky, rain).
+v3d_city_vert       vert v3d_city.vert
+v3d_water_vert      vert v3d_city.vert -DWATER=1
+v3d_city_frag       frag v3d_city.frag
+v3d_city_alpha_frag frag v3d_city.frag -DALPHA=1
+v3d_water_frag      frag v3d_water.frag
+v3d_spr_vert        vert v3d_spr.vert
+v3d_spr_frag        frag v3d_spr.frag
+v3d_spr_blend_frag  frag v3d_spr.frag -DBLEND=1
+v3d_spr_add_frag    frag v3d_spr.frag -DADD=1
+v3d_car_vert        vert v3d_car.vert
+v3d_car_frag        frag v3d_car.frag
+v3d_ped_vert        vert v3d_ped.vert
+v3d_ped_frag        frag v3d_ped.frag
+v3d_prop_vert       vert v3d_prop.vert
+v3d_prop_frag       frag v3d_prop.frag
+v3d_fx_vert         vert v3d_fx.vert
+v3d_fx_frag         frag v3d_fx.frag
+v3d_fx_smoke_frag   frag v3d_fx.frag -DSMOKE=1
+v3d_shad_vert       vert v3d_shad.vert
+v3d_shad_frag       frag v3d_shad.frag
+v3d_glow_vert       vert v3d_glow.vert
+v3d_glow_frag       frag v3d_glow.frag
+v3d_skid_frag       frag v3d_skid.frag
+v3d_corona_vert     vert v3d_corona.vert
+v3d_corona_frag     frag v3d_corona.frag
+v3d_sky_vert        vert v3d_sky.vert
+v3d_sky_frag        frag v3d_sky.frag
+v3d_skyobj_vert     vert v3d_skyobj.vert
+v3d_skyobj_add_frag   frag v3d_skyobj.frag
+v3d_skyobj_alpha_frag frag v3d_skyobj.frag -DALPHA=1
+v3d_rain_vert       vert v3d_rain.vert
+v3d_rain_frag       frag v3d_rain.frag

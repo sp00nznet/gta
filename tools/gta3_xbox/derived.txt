@@ -1,0 +1,26 @@
+# Models derived from GTA III's own (grammar: tools/gta3_xbox/derive.py parse_list).
+# <name> <source> <op> [<op> ...]; ops: erase:x0,x1,y0,y1,z0,z1  close:y0,y1  periods:ylo,yhi,target,min,max
+# Every number below is a measurement of the owner's disc (Task 1 of the trains plan, work/vehicles2/findings.md).
+
+# The train (IDE id 124) is 20.0 long (y -10..10), seven bays from the back: end, door, window, door, window,
+# door, end (doors at y -6.6, 0, 6.6, each 1.6 wide; windows y -5.85..-0.75 and 0.75..5.85; findings A1). It
+# has no period (find_period gives None, findings A3), so it is shortened by cutting: the middle door bay
+# (y -0.8..0.8) goes with the window wall either side, the cut planes at y -4.2 and 4.2 are in plain window
+# wall, both bogie ends and the doors at +-6.6 stay whole. 20.0 - 8.4 = 11.6, inside [7.5, 12].
+train_s train close:-4.2,4.2
+
+# The flat wagon: train_s above its floor. The floor (subfloor) lies at z 1.0000..1.0004 in model space and the
+# door leaves start at 1.000435 (findings A2); 1.0005 keeps the whole floor and only door slivers 7e-5 tall.
+train_flat train_s erase:-inf,inf,-inf,inf,1.0005,inf
+
+# The truck's cab: linerun (IDE id 93) without the box. The box's front is modelled at y 0.7903 and the cab's
+# back wall starts at y 0.8094, so 0.80 splits them (B1). The box's floor underside is at z -0.60 (B2): the
+# first erase takes everything above it behind the cab. The second erase takes the tail behind the first rear
+# axle (wheel_rm/lm at y -2.416): -2.420 keeps those points (a box ending on them drops them) and leaves a
+# length of 6.864, inside [4.1, 6.9] (B4); behind the tyre, -2.966, it would be 7.409.
+linerun_cab linerun erase:-inf,inf,-inf,0.80,-0.60,inf erase:-inf,inf,-inf,-2.420,-inf,inf
+
+# The box: linerun behind the cab (y < 0.80), the box and its low tail frame, y -4.290..0.80 (5.090 long, B4);
+# the front axle's points (y 3.564) go with the cab. At the cab's true scale it fills 0.742 of the trailer's
+# 2.0 blocks (scale 0.371).
+linerun_box linerun erase:-inf,inf,0.80,inf,-inf,inf

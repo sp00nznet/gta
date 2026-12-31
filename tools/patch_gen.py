@@ -17,20 +17,66 @@ Idempotent: re-run after every re-lift.
 import glob, os, re, sys
 
 HOOKS = {   # function -> the line put at its top (GTA1 addresses)
-    # FatalError: return instead of exiting under GTA_SOFT_FATAL
-    'sub_00422900': 'extern int recomp_fatal_soft(void); if (recomp_fatal_soft()) { esp += 4; return; }',
+    # FatalError: return instead of exiting under GTA_SOFT_FATAL.
+    # g_esp/g_eax, not the esp/eax aliases: the hook runs at the very top of
+    # the body, before RECOMP_REGS_LOCALS declares the l_* locals a
+    # RECOMP_LOCAL_REGS build uses, and there the globals still hold the live
+    # entry state in both register models.
+    'sub_00422900': 'extern int recomp_fatal_soft(void); if (recomp_fatal_soft()) { g_esp += 4; return; }',
     # The remaster's resolutions (src/remaster/hires.c): MGL's mode sizes, as
     # the game's mode table sees them, and the in-game mode change.
-    'sub_0048B770': 'extern int hires_mode_resolution(void); if (hires_mode_resolution()) { eax = 1; esp += 4; return; }',
+    'sub_0048B770': 'extern int hires_mode_resolution(void); if (hires_mode_resolution()) { g_eax = 1; g_esp += 4; return; }',
     'sub_00414CC0': 'extern void hires_on_change_mode(void); hires_on_change_mode();',
     # set the mission number: --coop plays a network game on the campaign (src/net/coop.c)
     'sub_0044AB50': 'extern void coop_on_set_mission(void); coop_on_set_mission();',
+    # the city's frame limiter, a spin on a 70 Hz timer's count: the macOS
+    # host sleeps through it and presents the finished frame on its boundary
+    # (src/macos/gta_hooks.c); the Windows host answers 0, the loop runs as is.
+    'sub_0047DC80': 'extern int gta_frame_wait(void); if (gta_frame_wait()) { g_esp += 4; return; }',
+    # sub_00430D40 draws a frame: the city (sub_004389F0), then the HUD over
+    # it here (the score, the arrow, the pager). The macOS host may copy the
+    # city out first, for picture effects on the world alone (src/macos/main.c);
+    # the Windows host's hook does nothing.
+    'sub_00483390': 'extern void gta1_world_drawn(void); gta1_world_drawn();',
+    # the CRT's clock() (ms since start), which the city reads for its pager,
+    # messages and other timers: the macOS host's replay by city frame
+    # (src/macos/gta1_replay.c) makes it follow the frames; otherwise, and on
+    # the Windows host, the original runs.
+    'sub_0049CCB8': 'extern int gta1_clock(uint32_t *); if (gta1_clock(&g_eax)) { g_esp += 4; return; }',
+    # each object the city draws (sub_0047C050, sub_0047C030's callback; its
+    # argument holds x, y, z and the angle): the macOS host's 60/120 FPS
+    # records its position, or blends it for a frame drawn between two of
+    # the game's (src/macos/gta1_fps.c).
+    'sub_0047C050': 'extern void gta1_fps_object(uint32_t); gta1_fps_object(MEM32(g_esp + 4));',
+    # the 16-bit block-face fill: the macOS host's model of it, checked here
+    # against the original under GTA1_RASTER_CHECK (src/macos/gta1_raster.c);
+    # otherwise, and on the Windows host, the original alone runs.
+    'sub_0049B328': 'extern int gta1_raster_face(void); if (gta1_raster_face()) { g_esp += 4; return; }',
+    'sub_0049B778': 'extern int gta1_raster_wall(void); if (gta1_raster_wall()) { g_esp += 4; return; }',
+    'sub_00496CF0': 'extern int gta1_raster_poly(void); if (gta1_raster_poly()) { g_eax = 0; g_esp += 4; return; }',
+    # the city's draw begins: the GPU renderer's frame starts (src/macos/gta1_gpu.m)
+    'sub_004389F0': 'extern void gta1_gpu_city(void); gta1_gpu_city();',
+    # a tile copied into the cache of turned tiles: the GPU's copy of it is stale
+    'sub_0049B044': 'extern void gta1_gpu_tile_written(uint32_t); gta1_gpu_tile_written(MEM32(0x004B8C5Cu));',
+    # a glyph of the HUD's text blitted, 16-bit, whole or clipped: the macOS
+    # host records it to draw the letter anew in HD (src/macos/gta1_text.m)
+    'sub_00489683': 'extern void gta1_text_glyph(int); gta1_text_glyph(0);',
+    'sub_004896D8': 'extern void gta1_text_glyph(int); gta1_text_glyph(1);',
+    # the same for the front end's text in 16 bits (the menus, 640 pixels a row)
+    'sub_004898AC': 'extern void gta1_text_fe_glyph(int); gta1_text_fe_glyph(0);',
+    'sub_00489904': 'extern void gta1_text_fe_glyph(int); gta1_text_fe_glyph(1);',
 }
 
 LINES = {   # instruction address -> its replacement
-    # The mode table keeps modes up to 1600 wide, 4:3 or 16:10: up to 3840
-    # wide, any shape.
-    '0x0041541E': 'if ((int32_t)ecx > 3840) goto L_004154B2;',
+    # The city's own draw in the frame loop (sub_004148A0), marked for the
+    # macOS host's 60/120 FPS: the positions it draws are recorded there.
+    '0x0041499E': '{ extern void gta1_fps_draw(int); gta1_fps_draw(0); RECOMP_CALL(sub_00430D40); gta1_fps_draw(1); }',
+    # And the object attached to it (+0x50, the same layout), before
+    # sub_0047C050 reads it.
+    '0x0047C05F': 'esi = MEM32(edi + 0x50); { extern void gta1_fps_object(uint32_t); gta1_fps_object(esi); }',
+    # The mode table keeps modes up to 1600 wide, 4:3 or 16:10: up to 8192
+    # wide (5K, 32:9), any shape.
+    '0x0041541E': 'if ((int32_t)ecx > 8192) goto L_004154B2;',
     '0x0041545A': '/* any shape (hires.c) */;',
     # The camera's projection scale is width * zoom / 320; Hor+ makes the
     # width the one a 4:3 frame of this height would have (hires.c).

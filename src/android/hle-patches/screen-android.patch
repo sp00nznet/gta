@@ -1,0 +1,50 @@
+--- a/screen.c
++++ b/screen.c
+@@ -775,6 +775,25 @@
+     if (id > 0) cb(id);
+ }
+ #endif
++#ifdef __ANDROID__
++/* The menu's size follows the display's density: 16 px at 96 dpi is its size on a Windows desktop, so a 360 dpi
++ * tablet gets 4x. A display that gives no dpi keeps the stock 1x/2x rule `stock`. */
++static int menu_android_scale(int stock) {
++    static int logged = -1;
++    float ddpi = 0.0f;
++    int scale = stock;
++    if (SDL_GetDisplayDPI(SDL_GetWindowDisplayIndex(g_win), &ddpi, NULL, NULL) == 0 && ddpi > 0.0f) {
++        scale = (int)lroundf(ddpi / 96.0f);
++        scale = scale < 1 ? 1 : scale > 8 ? 8 : scale;
++        if (scale != logged)
++            fprintf(stderr, "[screen] menu at %dx for %.0f dpi (16 px at 96 dpi, its size on a Windows desktop)\n", scale, ddpi);
++    } else if (stock != logged) {
++        fprintf(stderr, "[screen] menu at %dx: no dpi from SDL (%s), the stock 1x/2x rule\n", stock, SDL_GetError());
++    }
++    logged = scale;
++    return scale;
++}
++#endif
+ #ifndef __EMSCRIPTEN__
+ void hle_screen_menu(const hle_menu_item_t *items, int n, void (*chosen)(int id)) {
+     int pw, ph, ww, wh, mx, my;
+@@ -782,6 +801,9 @@
+     SDL_GetRendererOutputSize(g_ren, &pw, &ph);
+     SDL_GetWindowSize(g_win, &ww, &wh);
+     int scale = ww > 0 && pw >= 2 * ww ? 2 : 1;          /* ponytail: 1x or 2x; a fractional HiDPI scale gets 1x */
++#ifdef __ANDROID__
++    scale = menu_android_scale(scale);
++#endif
+     if (!g_menu_font || scale != g_menu_scale) {
+         const char *path = TTF_WasInit() || TTF_Init() == 0 ? hle_font_file("MS Sans Serif", 0, 0) : NULL;
+         if (g_menu_font) TTF_CloseFont(g_menu_font);
+@@ -878,6 +900,11 @@
+             if (e.type == SDL_KEYDOWN || e.type == SDL_KEYUP) fprintf(stderr, "[input] key %s scancode %d repeat %d\n", e.type == SDL_KEYDOWN ? "down" : "up", e.key.keysym.scancode, e.key.repeat);
+             else if (e.type == SDL_MOUSEBUTTONDOWN || e.type == SDL_MOUSEBUTTONUP) fprintf(stderr, "[input] button %d %s at %d,%d\n", e.button.button, e.type == SDL_MOUSEBUTTONDOWN ? "down" : "up", e.button.x, e.button.y);
+         }
++#endif
++#ifdef __ANDROID__
++        /* Back is Esc: it closes a menu level or opens GTA2's quit prompt (SDL_HINT_ANDROID_TRAP_BACK_BUTTON keeps the app open). */
++        if ((e.type == SDL_KEYDOWN || e.type == SDL_KEYUP) && e.key.keysym.scancode == SDL_SCANCODE_AC_BACK)
++            e.key.keysym.scancode = SDL_SCANCODE_ESCAPE, e.key.keysym.sym = SDLK_ESCAPE;
+ #endif
+         if (g_menu_depth && menu_event(&e)) continue;
+         if (g_menu_eat_up && e.type == SDL_MOUSEBUTTONUP) { g_menu_eat_up = 0; continue; }

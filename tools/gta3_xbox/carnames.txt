@@ -1,0 +1,60 @@
+# GTA III's car model names: the "car" type entries of its data/default.ide (boats, the train,
+# helicopters and planes left out), as the converter's index.txt lists them. Names only, no game
+# data: tests/gta2_cars3d_test.c checks config/gta2-gta3-cars.txt against this list.
+# A line '<name> derived' is a model the converter cuts from another (its derived.txt), not an IDE entry.
+ambulan
+banshee
+barracks
+bellyup
+bfinject
+blista
+bobcat
+borgnine
+bus
+cabbie
+cheetah
+coach
+columb
+corpse
+diablos
+dodo
+enforcer
+esperant
+fbicar
+firetruk
+flatbed
+hoods
+idaho
+infernus
+kuruma
+landstal
+linerun
+mafia
+manana
+moonbeam
+mrwhoop
+mrwongs
+mule
+panlant
+patriot
+peren
+police
+pony
+rcbandit
+rhino
+rumpo
+securica
+sentinel
+stallion
+stinger
+stretch
+taxi
+toyz
+trash
+yakuza
+yankee
+yardie
+train_s derived
+train_flat derived
+linerun_cab derived
+linerun_box derived

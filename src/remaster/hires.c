@@ -124,3 +124,28 @@ uint32_t hires_view_width(uint32_t v) {
     MEM8(v + 0x2C) = 0;                          /* square pixels */
     return (uint32_t)(((uint64_t)h * 4 * (uint64_t)g_rm.view) / 300);
 }
+
+/* tools/patch_gen.py hooks the city's frame limiter (sub_0047DC80) for the
+ * macOS host, which sleeps through it and presents on its boundary
+ * (src/macos/gta_hooks.c). This host keeps the original loop. */
+int gta_frame_wait(void) { return 0; }
+
+/* tools/patch_gen.py also calls this before the HUD is drawn over the city
+ * (sub_00483390), for the macOS host's world-only picture effects. */
+void gta1_world_drawn(void) {}
+
+/* And at the top of the CRT's clock(), for the macOS host's replays: 0 here,
+ * the original clock() runs. */
+int gta1_clock(uint32_t *ms) { (void)ms; return 0; }
+
+/* And around the city's draw and each object it draws, for the macOS host's
+ * 60/120 FPS (src/macos/gta1_fps.c): nothing here. */
+void gta1_fps_draw(int end) { (void)end; }
+void gta1_fps_object(uint32_t pos) { (void)pos; }
+int gta1_raster_face(void) { return 0; }
+int gta1_raster_wall(void) { return 0; }
+int gta1_raster_poly(void) { return 0; }
+void gta1_gpu_city(void) {}
+void gta1_gpu_tile_written(uint32_t dst) { (void)dst; }
+void gta1_text_glyph(int clipped) { (void)clipped; }
+void gta1_text_fe_glyph(int clipped) { (void)clipped; }

@@ -1,0 +1,65 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Grand Theft Auto",
+  "repo": "erikomis/recomp-new-worl",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your own copy of Grand Theft Auto: Rockstar's freeware GTAINSTALLER.zip, the folder holding it or its data1.cab, or an installed copy (the folder with WINO/Grand Theft Auto.exe). With Rockstar's GTA2.exe installer in that folder too, GTA2 is built as well (macOS).",
+      "help": "Rockstar's freeware GTAINSTALLER.zip is kept on the Internet Archive (Rockstar Classics). Nothing of the game is downloaded for you.",
+      "formats": [
+        {
+          "type": "folder"
+        },
+        {
+          "type": "file",
+          "extensions": [
+            "zip",
+            "cab"
+          ]
+        }
+      ]
+    }
+  ],
+  "games": [
+    {
+      "id": "gta1",
+      "name": "Grand Theft Auto",
+      "args": [
+        "gta1"
+      ]
+    },
+    {
+      "id": "gta2",
+      "name": "Grand Theft Auto 2",
+      "args": [
+        "gta2"
+      ]
+    }
+  ],
+  "start": {
+    "program": [
+      "Play.cmd",
+      "play.sh"
+    ]
+  },
+  "prepare": {
+    "program": [
+      "Setup.cmd",
+      "setup.sh"
+    ],
+    "args": [
+      "-Yes",
+      "-Game",
+      "{input:game}"
+    ],
+    "env": {
+      "RECOMP_LAUNCHER": "1"
+    },
+    "label": "Building the game from your copy (the first time takes about 20 minutes and 3 GB; GTA2 about 10 more on macOS)"
+  },
+  "system": {
+    "notes": "Windows: Python 3 (with pefile and capstone) and the Visual Studio Build Tools with CMake (about 6 GB) are installed if missing; Windows asks for permission once. macOS: Xcode's command line tools (xcode-select --install) and Homebrew (brew.sh) are needed; CMake, Ninja, SDL2, ffmpeg and uv are installed with brew if missing. GTA2 is built only when its GTA2.exe installer is in the folder you chose (macOS)."
+  }
+}

@@ -1,5 +1,9 @@
 # The remaster
 
+GTA1's remaster on Windows (London 1969 takes the presenter and the pad, at
+640x480). The native macOS host shares its lifted C and hooks, adds more of
+its own and runs GTA2 as well: see [macos.md](macos.md).
+
 Everything here sits around the game's own code. The lifted C is patched after
 every lift by `tools/patch_gen.py` (a hook at the top of a function, one
 instruction replaced, or a table moved), and nothing of the game's files is
@@ -90,7 +94,8 @@ perspective camera, and five things stood between it and a 16:9 screen:
    further, at any size.
 
 Known: the HUD (score, pager, the arrow) is drawn at one pixel per pixel, so
-at 4K it is small. The front end stays the game's 640x480x8, letterboxed.
+at 4K it is small. The macOS host can enlarge it (`--hud`, F10's HUD size;
+`docs/macos.md`). The front end stays the game's 640x480x8, letterboxed.
 
 ## The Xbox controller
 
@@ -124,4 +129,6 @@ extracted copy), lifts, patches, builds, and makes a `Grand Theft Auto
 extract, lift (6,625 functions, 0 errors), 118 patches, build, shortcut.
 
 The installer is recomp-launcher with `launcher/launcher.json`, built by
-`.github/workflows/installer.yml`, as for RA2 and Gunman.
+`.github/workflows/installer.yml` for Windows and macOS, as for RA2 and
+Gunman. On macOS it runs `setup.sh`, the same steps for the native host
+([macos.md](macos.md)).

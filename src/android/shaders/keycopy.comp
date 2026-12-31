@@ -1,0 +1,17 @@
+#version 450
+// GTA2 on Android (docs/android.md), stage 2: d3d_metal.m's "keycopy" kernel (the 3D view's
+// hle_metal_copy_texels, wired in a later task): a surface's texels (s.xy, s.zw in its own size) into
+// another texture at d.xy, nearest from the texture the draws use (n.zw; n.xy the surface's size: an
+// HD pack's picture is bigger), a texel the colour key cuts as transparent black.
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(set = 0, binding = 0) uniform sampler2D tx;    // BGRA8, read by texel
+layout(set = 0, binding = 1) uniform usampler2D kt;   // R8_UINT
+layout(set = 0, binding = 2, rgba8) uniform writeonly image2D dst;
+layout(push_constant) uniform KC { ivec4 s; ivec4 d; ivec4 n; } k;
+void main() {
+    uvec2 g = gl_GlobalInvocationID.xy;
+    if (int(g.x) >= k.s.z || int(g.y) >= k.s.w) return;
+    ivec2 p = ivec2((k.s.x + int(g.x)) * k.n.z / k.n.x, (k.s.y + int(g.y)) * k.n.w / k.n.y);
+    vec4 c = texelFetch(kt, p, 0).x != 0u ? vec4(0.0) : texelFetch(tx, p, 0);
+    imageStore(dst, ivec2(k.d.x + int(g.x), k.d.y + int(g.y)), c);
+}

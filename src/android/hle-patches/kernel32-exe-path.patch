@@ -1,0 +1,18 @@
+--- a/kernel32.c
++++ b/kernel32.c
+@@ -59,6 +59,15 @@
+     if (!n || _NSGetExecutablePath(raw, &len) != 0 || !realpath(raw, real) || strlen(real) >= n) return 0;
+     memcpy(out, real, strlen(real) + 1);
+     return 1;
++#elif defined(__ANDROID__)
++    /* GTA2 on Android (src/android): /proc/self/exe is the
++     * zygote's app_process64, so the app names the program's place itself,
++     * a path in its own files folder, and what sits beside the program (the
++     * ini, the tables) is looked up there. */
++    const char *path = getenv("HLE_EXE_PATH");
++    if (!path || strlen(path) >= n) return 0;
++    memcpy(out, path, strlen(path) + 1);
++    return 1;
+ #else
+     ssize_t len = n ? readlink("/proc/self/exe", out, n - 1) : -1;
+     if (len <= 0) return 0;

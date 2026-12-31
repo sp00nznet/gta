@@ -1,0 +1,1145 @@
+--- a/d3d_metal.m
++++ b/d3d_metal.m
+@@ -29,15 +29,21 @@
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
++#include <sys/mman.h>
++#include <time.h>
++#include <unistd.h>
++#include <mach/mach.h>
+ #include "win32hle.h"
+ #include "d3d_gpu.h"
++#include "gta2_hle_extensions.h"
++#include "gta2_present_pick.h"
+ 
+ /* ---- the shaders ---- */
+ static const char *g_src =
+ "#include <metal_stdlib>\n"
+ "using namespace metal;\n"
+-"struct GV { packed_float4 p; packed_float4 dif; packed_float4 spec; packed_float2 uv; };\n"
+-"struct VO { float4 pos [[position]]; float4 dif; float4 spec; float2 uv; float psize [[point_size]]; };\n"
++"struct GV { packed_float4 p; packed_float4 dif; packed_float4 spec; packed_float2 uv; packed_float4 wp; packed_float4 base; packed_uint2 mask; };\n"
++"struct VO { float4 pos [[position]]; float4 dif; float4 spec; float2 uv; float psize [[point_size]]; float4 wp; float4 base; uint2 mask [[flat]]; float rh [[center_no_perspective]]; };\n"
+ "vertex VO vs(uint vid [[vertex_id]], const device GV *v [[buffer(0)]], constant float2 &size [[buffer(1)]]) {\n"
+ "    GV g = v[vid];\n"
+ "    float rhw = g.p[3];\n"
+@@ -46,6 +52,7 @@
+ "    VO o;\n"
+ "    o.pos = float4(nx * w, ny * w, g.p[2] * w, w);\n"
+ "    o.dif = float4(g.dif), o.spec = float4(g.spec), o.uv = float2(g.uv), o.psize = 1;\n"
++"    o.wp = float4(g.wp), o.base = float4(g.base), o.mask = uint2(g.mask), o.rh = rhw;\n"
+ "    return o;\n"
+ "}\n"
+ /* What a draw is shaded with: rstate_t's per-pixel part. */
+@@ -73,10 +80,62 @@
+ "    }\n"
+ "}\n"
+ "static int wrap(int i, int n, bool w) { if (w) { i %= n; return i < 0 ? i + n : i; } return clamp(i, 0, n - 1); }\n"
+-"fragment float4 fs(VO in [[stage_in]], constant U &u [[buffer(0)]],\n"
+-"                   texture2d<float, access::read> tx [[texture(0)]], texture2d<uint, access::read> kt [[texture(1)]]) {\n"
++/* GTA2 build, per-pixel lighting (hle_metal_pixel_lights): d3ddll's own
++ * vertex lighting (sub_00E02A80) evaluated at each pixel, from the
++ * interpolated world position. Per light: (x, y, z, radius), (r, g, b,
++ * intensity), (radius^2, 1/radius); h: the count and the added ambient. A
++ * channel is base * sum((radius - d) / radius * intensity * colour) + ambient,
++ * at most 255, where base is the unlit vertex colour times the primitive's
++ * shade (both 0..255 as d3ddll has them); d^2 <= radius^2 and a positive
++ * falloff, as its comparisons. mask: the lights that reach the polygon at
++ * all (the others add nothing anywhere on it). */
++"struct LS { float4 h; float4 l[192]; };\n"
++"static float4 shade(VO in, constant U &u, constant LS &ls, texture2d<float, access::read> tx, texture2d<uint, access::read> kt) {\n"
+ "    float4 dif = in.dif, tex = float4(1), col;\n"
++"    if (in.wp.w > 0.5f) {\n"
++"        float3 acc = 0;\n"
++"        for (uint m = in.mask.x, hi = in.mask.y, base = 0; m || hi; ) {\n"
++"            if (!m) { m = hi, hi = 0, base = 32; continue; }\n"
++"            int i = int(base + ctz(m));\n"
++"            m &= m - 1;\n"
++"            float3 d = in.wp.xyz - ls.l[3 * i].xyz;\n"
++"            float d2 = dot(d, d);\n"
++"            if (d2 > ls.l[3 * i + 2].x) continue;\n"
++"            float f = (ls.l[3 * i].w - sqrt(d2)) * ls.l[3 * i + 2].y;\n"
++"            if (f > 0) acc += f * ls.l[3 * i + 1].w * ls.l[3 * i + 1].xyz;\n"
++"        }\n"
++"        dif.xyz = min(in.base.xyz * acc + ls.h.y, float3(255)) / 255.0f;\n"
++"    }\n"
+ "    bool has = u.a.x != 0, ck = u.a.y != 0;\n"
++/* GTA2 build, soft shadows (hle_metal_shadows): a sprite's shadow (its own
++ * texture, black, translucent; base.w set by m_triangle) takes the mean
++ * coverage of its silhouette over a disc of ls.h.z texels: 0 at the
++ * original edge (coverage one half, where the colour key cut it), the
++ * original darkness where the whole disc is inside. Inward only: a sprite
++ * that reaches its quad's border would cut an outward penumbra short. */
++"    if (has && in.base.w > 0.5f && ls.h.z > 0) {\n"
++"        int w = int(tx.get_width()), h = int(tx.get_height());\n"
++"        bool wu = u.a.w != 0, wv = u.b.x != 0;\n"
++"        float r = ls.h.z, cov = 0;\n"
++"        for (int t = 0; t < 13; t++) {\n"
++"            float ang = 0.5235988f * float(2 * t + (t > 6 ? 1 : 0));\n"
++"            float2 o = t == 0 ? float2(0) : float2(cos(ang), sin(ang)) * (t > 6 ? 0.5f * r : r);\n"
++"            float x = in.uv.x * w - 0.5f + o.x, y = in.uv.y * h - 0.5f + o.y;\n"
++"            float x0 = floor(x), y0 = floor(y), fx = x - x0, fy = y - y0;\n"
++"            int xs[2] = { wrap(int(x0), w, wu), wrap(int(x0) + 1, w, wu) };\n"
++"            int ys[2] = { wrap(int(y0), h, wv), wrap(int(y0) + 1, h, wv) };\n"
++"            float wt[4] = { (1 - fx) * (1 - fy), fx * (1 - fy), (1 - fx) * fy, fx * fy };\n"
++"            for (int k = 0; k < 4; k++) {\n"
++"                uint2 p = uint2(xs[k & 1], ys[k >> 1]);\n"
++"                cov += wt[k] * (ck && kt.read(p).x != 0 ? 0.0f : tx.read(p).w);\n"
++"            }\n"
++"        }\n"
++"        cov /= 13.0f;\n"
++"        if (cov <= 0.5f) discard_fragment();\n"
++"        float4 c2 = float4(0, 0, 0, dif.w * smoothstep(0.5f, 1.0f, cov));\n"
++"        if (u.c.w != 0 && !cmp(u.d.x, c2.w * 255, u.fogc.w)) discard_fragment();\n"
++"        return c2;\n"
++"    }\n"
+ "    if (has) {\n"
+ "        int w = int(tx.get_width()), h = int(tx.get_height());\n"
+ "        bool wu = u.a.w != 0, wv = u.b.x != 0;\n"
+@@ -85,18 +144,35 @@
+ "            tex = tx.read(p);\n"
+ "            if (ck && kt.read(p).x != 0) discard_fragment();\n"
+ "        } else {\n"
+-"            float x = in.uv.x * w - 0.5f, y = in.uv.y * h - 0.5f;\n"
+-"            float x0 = floor(x), y0 = floor(y), fx = x - x0, fy = y - y0;\n"
+-"            int xs[2] = { wrap(int(x0), w, wu), wrap(int(x0) + 1, w, wu) };\n"
+-"            int ys[2] = { wrap(int(y0), h, wv), wrap(int(y0) + 1, h, wv) };\n"
+-"            float wt[4] = { (1 - fx) * (1 - fy), fx * (1 - fy), (1 - fx) * fy, fx * fy };\n"
+ /* A keyed texel counts as transparent black, so edges fade instead of fringing. */
+ "            float4 acc = 0; float kw = 0;\n"
+-"            for (int k = 0; k < 4; k++) {\n"
+-"                uint2 p = uint2(xs[k & 1], ys[k >> 1]);\n"
+-"                if (ck && kt.read(p).x != 0) { kw += wt[k]; continue; }\n"
+-"                acc += tx.read(p) * wt[k];\n"
++/* GTA2 build, anisotropic filtering (hle_metal_aniso: at most ls.h.w taps):
++ * where a pixel spans more than a texel along one axis of the texture (a
++ * wall seen edge-on), bilinear taps spread along that axis and are averaged.
++ * Elsewhere - magnified, the usual case at high resolution - one tap, the
++ * same arithmetic as without it. No mipmaps: across the minor axis it is one
++ * tap still. */
++"            float2 ax = 0;\n"
++"            int n = 1;\n"
++"            if (ls.h.w > 1) {\n"
++"                float2 tsz = float2(w, h), ddx = dfdx(in.uv) * tsz, ddy = dfdy(in.uv) * tsz;\n"
++"                float lx = length(ddx), ly = length(ddy), big = max(lx, ly), small = max(min(lx, ly), 1.0f);\n"
++"                if (big > 1.0f) n = int(min(ceil(big / small), ls.h.w)), ax = (lx >= ly ? ddx : ddy) / tsz;\n"
+ "            }\n"
++"            float tw = 1.0f / float(n);\n"
++"            for (int s = 0; s < n; s++) {\n"
++"                float2 uv = n > 1 ? in.uv + ax * ((float(s) + 0.5f) * tw - 0.5f) : in.uv;\n"
++"                float x = uv.x * w - 0.5f, y = uv.y * h - 0.5f;\n"
++"                float x0 = floor(x), y0 = floor(y), fx = x - x0, fy = y - y0;\n"
++"                int xs[2] = { wrap(int(x0), w, wu), wrap(int(x0) + 1, w, wu) };\n"
++"                int ys[2] = { wrap(int(y0), h, wv), wrap(int(y0) + 1, h, wv) };\n"
++"                float wt[4] = { (1 - fx) * (1 - fy), fx * (1 - fy), (1 - fx) * fy, fx * fy };\n"
++"                for (int k = 0; k < 4; k++) {\n"
++"                    uint2 p = uint2(xs[k & 1], ys[k >> 1]);\n"
++"                    if (ck && kt.read(p).x != 0) { kw += wt[k] * tw; continue; }\n"
++"                    acc += tx.read(p) * (wt[k] * tw);\n"
++"                }\n"
++"            }\n"
+ "            if (ck && kw > 0.5f) discard_fragment();\n"
+ "            tex = acc;\n"
+ "        }\n"
+@@ -108,13 +184,27 @@
+ "    if (u.d.z != 0) { float f = clamp(in.spec.w, 0.0f, 1.0f); col.xyz = col.xyz * f + u.fogc.xyz * (1 - f); }\n"
+ "    return col;\n"
+ "}\n"
++"fragment float4 fs(VO in [[stage_in]], constant U &u [[buffer(0)]], constant LS &ls [[buffer(1)]],\n"
++"                   texture2d<float, access::read> tx [[texture(0)]], texture2d<uint, access::read> kt [[texture(1)]]) {\n"
++"    return shade(in, u, ls, tx, kt);\n"
++"}\n"
++/* GTA2 build, ambient occlusion (hle_metal_ao): the same, and the distance
++ * from the camera (1 / rhw, rhw linear on the screen) into a second target,
++ * kept by a MIN blend: the nearest surface, the one seen from above. A draw
++ * without perspective (a sprite, rhw 1e-4) or a clear leaves "none" (65504). */
++"struct FD { float4 c [[color(0)]]; float d [[color(1)]]; };\n"
++"fragment FD fs_d(VO in [[stage_in]], constant U &u [[buffer(0)]], constant LS &ls [[buffer(1)]],\n"
++"                 texture2d<float, access::read> tx [[texture(0)]], texture2d<uint, access::read> kt [[texture(1)]]) {\n"
++"    FD o; o.c = shade(in, u, ls, tx, kt); o.d = in.rh > 0.01f ? 1.0f / in.rh : 65504.0f; return o;\n"
++"}\n"
+ "fragment float4 fs_clear(VO in [[stage_in]]) { return in.dif; }\n"
++"fragment FD fs_clear_d(VO in [[stage_in]]) { FD o; o.c = in.dif; o.d = 65504.0f; return o; }\n"
+ /* DirectDraw's blit (ddraw.c's blit()): each pixel of the destination
+  * rectangle from source pixel (sl + x * sw / dw, st + y * sh / dh), none
+  * outside the source, none whose value in the source's own format is in
+  * the colour key's range. */
+ "struct BU { int4 d; int4 s; uint4 key; uint4 sh; uint4 bits; };\n"
+-"fragment float4 fs_blit(VO in [[stage_in]], constant BU &u [[buffer(0)]], texture2d<float, access::read> src [[texture(0)]]) {\n"
++"static float4 blit_px(VO in, constant BU &u, texture2d<float, access::read> src) {\n"
+ "    int x = int(in.pos.x) - u.d.x, y = int(in.pos.y) - u.d.y;\n"
+ "    if (x < 0 || y < 0 || x >= u.d.z || y >= u.d.w) discard_fragment();\n"
+ "    int sx = u.s.x + x * u.s.z / u.d.z, sy = u.s.y + y * u.s.w / u.d.w;\n"
+@@ -127,6 +217,12 @@
+ "    }\n"
+ "    return c;\n"
+ "}\n"
++"fragment float4 fs_blit(VO in [[stage_in]], constant BU &u [[buffer(0)]], texture2d<float, access::read> src [[texture(0)]]) {\n"
++"    return blit_px(in, u, src);\n"
++"}\n"
++"fragment FD fs_blit_d(VO in [[stage_in]], constant BU &u [[buffer(0)]], texture2d<float, access::read> src [[texture(0)]]) {\n"
++"    FD o; o.c = blit_px(in, u, src); o.d = 65504.0f; return o;\n"
++"}\n"
+ /* Between a texture and a surface's pixels, in its own format: each
+  * channel's shift and width; bpp 16 or 32; rows `pitch` bytes apart. */
+ "struct PK { uint4 dim; uint4 sh; uint4 bits; };\n"
+@@ -147,10 +243,32 @@
+ "    float4 c;\n"
+ "    for (int i = 0; i < 4; i++) c[i] = k.bits[i] ? float((v >> k.sh[i]) & ((1u << k.bits[i]) - 1)) / float((1u << k.bits[i]) - 1) : 1.0f;\n"
+ "    t.write(c, g);\n"
++"}\n"
++/* GTA2 build, the 3D view (hle_metal_copy_texels): a surface's texels
++ * (s.xy, s.zw in its own size) into another texture at d.xy, nearest from
++ * the texture the draws use (n.zw; n.xy the surface's size: an HD pack's
++ * picture is bigger), a texel the colour key cuts as transparent black. */
++"struct KC { int4 s; int4 d; int4 n; };\n"
++"kernel void keycopy(texture2d<float, access::read> tx [[texture(0)]], texture2d<uint, access::read> kt [[texture(1)]],\n"
++"                    texture2d<float, access::write> dst [[texture(2)]], constant KC &k [[buffer(0)]],\n"
++"                    uint2 g [[thread_position_in_grid]]) {\n"
++"    if (int(g.x) >= k.s.z || int(g.y) >= k.s.w) return;\n"
++"    uint2 p = uint2((k.s.x + int(g.x)) * k.n.z / k.n.x, (k.s.y + int(g.y)) * k.n.w / k.n.y);\n"
++"    float4 c = kt.read(p).x != 0 ? float4(0) : tx.read(p);\n"
++"    dst.write(c, uint2(k.d.x + int(g.x), k.d.y + int(g.y)));\n"
+ "}\n";
+ 
+ /* ---- what this side keeps ---- */
+-typedef struct { float p[4], dif[4], spec[4], uv[2]; } gv_t;            /* the shaders' GV */
++typedef struct { float p[4], dif[4], spec[4], uv[2], wp[4], base[4]; uint32_t mask[2]; } gv_t;   /* the shaders' GV */
++/* GTA2 build: per-pixel lighting. The lights d3ddll had for the batch being
++ * drawn (the shaders' LS), and the lit vertices of the draw in progress. */
++#define LIGHTS 64
++typedef struct { float h[4]; float l[LIGHTS * 3][4]; } ls_t;
++static ls_t g_ls;
++int hle_metal_pixel_lights;
++static int g_lit_n;
++static float g_lit_xy[4][2], g_lit_wp[4][3], g_lit_base[4][3];
++static uint32_t g_lit_mask[2];
+ typedef struct { int32_t a[4], b[4], c[4], d[4]; float tf[4], fogc[4]; } gu_t;   /* ...and U */
+ typedef struct { uint32_t dim[4], sh[4], bits[4]; } gpk_t;               /* ...and PK */
+ typedef struct { int32_t d[4], s[4]; uint32_t key[4], sh[4], bits[4]; } gbu_t;   /* ...and BU */
+@@ -169,13 +287,25 @@
+     uint32_t epoch;                      /* passes begun on it */
+     id<MTLCommandBuffer> pending;        /* a download under way, of the colour as it was at epoch... */
+     uint32_t pending_epoch;              /* ...this */
++    uintptr_t guard_lo, guard_hi;        /* GTA2 build: its pixels' pages, guarded for a lock (lazy locks) */
++    int tex_hd;                          /* GTA2 build: tex holds the host's bigger picture */
++    id<MTLTexture> dist;                 /* GTA2 build: the distance per pixel (hle_metal_ao)... */
++    uint32_t dist_frame;                 /* ...for this frame (g_dist_frame), else cleared first */
+ } grec_t;
+ 
+ static id<MTLDevice> g_dev;
+ static id<MTLCommandQueue> g_q;
+ static id<MTLRenderPipelineState> g_clear_pipe[2][2][2];          /* [depth?][colour?][alpha?] */
+ static id<MTLComputePipelineState> g_pack, g_unpack;
+-static id<MTLFunction> g_vs, g_fs, g_fs_clear, g_fs_blit;
++static id<MTLComputePipelineState> g_keycopy;                    /* GTA2 build: hle_metal_copy_texels */
++static id<MTLFunction> g_vs, g_fs, g_fs_clear, g_fs_blit, g_fs_d, g_fs_clear_d, g_fs_blit_d;
++/* GTA2 build, ambient occlusion: passes carry the distance target too. */
++int hle_metal_ao_on;
++static uint32_t g_dist_frame = 1;
++static id<MTLTexture> g_at_dist;                                  /* the world's, during hle_metal_at_target */
++static float g_block_f, g_bf_samples[256];                        /* pixels a block spans at distance 1 */
++static int g_bf_n;
++static NSMutableDictionary *g_dpipes;                             /* clear and blit pipelines with it */
+ static id<MTLRenderPipelineState> g_blit_pipe[2][2];              /* [depth?][alpha?] */
+ static id<MTLDepthStencilState> g_ds[2][2][9];                    /* [enabled][write][func] */
+ static id<MTLTexture> g_blank, g_blank_key;                       /* bound when a draw has no texture */
+@@ -185,6 +315,7 @@
+ static id<MTLCommandBuffer> g_last;                               /* the last committed */
+ static id<MTLRenderCommandEncoder> g_enc;
+ static surf_t *g_ts, *g_zs;                                       /* the pass's target and z-buffer */
++static surf_t *g_draw_ts;                                         /* GTA2: the target of the last triangle or clear, drawn or not */
+ 
+ static grec_t **g_dirty;
+ static int g_ndirty, g_cap_dirty;
+@@ -206,6 +337,72 @@
+ 
+ static int g_trace = -1;
+ static int trace(void) { if (g_trace < 0) g_trace = getenv("HLE_METALTRACE") != NULL; return g_trace; }
++
++/* HLE_METALSTATS (GTA2 build): what crossed between memory and the GPU, and
++ * how often the game thread waited for the GPU, a line every 5 s. */
++static int g_stats = -1;
++static uint32_t g_st_t0, g_st_flips, g_st_up, g_st_down, g_st_tex, g_st_stall, g_st_direct, g_st_packed, g_st_mem, g_st_sync;
++static uint32_t g_st_lazy, g_st_fault, g_st_fill;
++static uint64_t g_st_bytes;
++static int stats(void) { if (g_stats < 0) g_stats = getenv("HLE_METALSTATS") != NULL; return g_stats; }
++static void stats_wait(id<MTLCommandBuffer> c) { if (c && c.status < MTLCommandBufferStatusCompleted) g_st_stall++; }
++/* Frame pacing: the time between the game's flips (its frames as it makes
++ * them, loads included), the GPU's time in this file's command buffers (from
++ * their completion, so a window's sum lags its frames a little), and the
++ * process's memory footprint. */
++#define ST_FRAMES 1024
++static double g_st_frame_ms[ST_FRAMES];
++static int g_st_nframes;
++static uint64_t g_st_last_flip_us;
++static uint64_t g_st_gpu_ns;                             /* added from completion handlers (atomic) */
++static uint64_t g_st_present_wait_us, g_st_present_waits;   /* the presenter waiting for its frame's copy */
++static uint64_t g_st_present_prev;                         /* ...or showing the one before instead */
++static uint64_t now_us(void) { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); return (uint64_t)ts.tv_sec * 1000000u + (uint64_t)ts.tv_nsec / 1000u; }
++static void stats_flip(void) {
++    uint64_t t = now_us();
++    if (g_st_last_flip_us && g_st_nframes < ST_FRAMES) g_st_frame_ms[g_st_nframes++] = (double)(t - g_st_last_flip_us) / 1000.0;
++    g_st_last_flip_us = t;
++}
++static void stats_gpu(id<MTLCommandBuffer> c) {
++    if (!stats()) return;
++    [c addCompletedHandler:^(id<MTLCommandBuffer> done) {
++        double d = done.GPUEndTime - done.GPUStartTime;
++        if (d > 0 && d < 10) __atomic_fetch_add(&g_st_gpu_ns, (uint64_t)(d * 1e9), __ATOMIC_RELAXED);
++    }];
++}
++static int cmp_d(const void *a, const void *b) { double x = *(const double *)a, y = *(const double *)b; return x < y ? -1 : x > y; }
++static double pct(const double *v, int n, double p) { int i = (int)(p * (n - 1) + 0.5); return n ? v[i < n ? i : n - 1] : 0; }
++static double footprint_mb(void) {
++    task_vm_info_data_t vi;
++    mach_msg_type_number_t n = TASK_VM_INFO_COUNT;
++    if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&vi, &n) != KERN_SUCCESS) return 0;
++    return (double)vi.phys_footprint / 1048576.0;
++}
++static void stats_tick(void) {
++    if (!stats()) return;
++    uint32_t t = hle_ticks_ms();
++    if (!g_st_t0) { g_st_t0 = t; return; }
++    if (t - g_st_t0 < 5000) return;
++    double s = (t - g_st_t0) / 1000.0;
++    qsort(g_st_frame_ms, (size_t)g_st_nframes, sizeof *g_st_frame_ms, cmp_d);
++    uint64_t gpu_ns = __atomic_exchange_n(&g_st_gpu_ns, 0, __ATOMIC_RELAXED);
++    fprintf(stderr, "[metal] frame ms p50 %.2f p95 %.2f p99 %.2f max %.2f over %d; GPU %.2f ms a flip; footprint %.0f MB; "
++            "presenter waited %.2f ms a frame (%llu waits, %llu frames shown one late)\n",
++            pct(g_st_frame_ms, g_st_nframes, 0.50), pct(g_st_frame_ms, g_st_nframes, 0.95),
++            pct(g_st_frame_ms, g_st_nframes, 0.99), g_st_nframes ? g_st_frame_ms[g_st_nframes - 1] : 0, g_st_nframes,
++            g_st_flips ? (double)gpu_ns / 1e6 / g_st_flips : 0, footprint_mb(),
++            g_st_flips ? (double)g_st_present_wait_us / 1000.0 / g_st_flips : 0, (unsigned long long)g_st_present_waits,
++            (unsigned long long)g_st_present_prev);
++    g_st_present_wait_us = g_st_present_waits = g_st_present_prev = 0;
++    g_st_nframes = 0;
++    fprintf(stderr, "[metal] %.1f flips/s: %.1f on the GPU, %.1f packed to memory, %.1f already in memory; "
++            "%.1f uploads/s, %.1f downloads/s (%.1f synchronous), %.1f texture loads/s, %.2f MB/s through memory; "
++            "%u waits for the GPU; %.1f locks/s guarded, %u touched; %.1f fills/s on the GPU\n",
++            g_st_flips / s, g_st_direct / s, g_st_packed / s, g_st_mem / s, g_st_up / s, g_st_down / s, g_st_sync / s,
++            g_st_tex / s, (double)g_st_bytes / s / 1048576.0, g_st_stall, g_st_lazy / s, g_st_fault, g_st_fill / s);
++    g_st_t0 = t, g_st_flips = g_st_up = g_st_down = g_st_tex = g_st_stall = g_st_direct = g_st_packed = g_st_mem = 0;
++    g_st_sync = g_st_lazy = g_st_fault = g_st_fill = 0, g_st_bytes = 0;
++}
+ 
+ /* ---- records ---- */
+ static grec_t *rec(surf_t *s) {
+@@ -219,6 +416,7 @@
+ static void rec_free(grec_t *r) {
+     [r->pending release];
+     [r->color release], [r->depth release], [r->tex release], [r->key release], [r->xfer release];
++    [r->dist release];                                   /* GTA2 build: the ambient occlusion's distances */
+     free(r);
+ }
+ static void add_dirty(grec_t *r) {
+@@ -256,8 +454,11 @@
+ 
+ /* ---- command buffers ---- */
+ static void end_pass(void);
++static void encode_copies(void);
++static int g_nkc;                                        /* GTA2 build: hle_metal_copy_texels' copies waiting */
+ static id<MTLCommandBuffer> cb(void) {
+     if (!g_cb) g_cb = [[g_q commandBuffer] retain];
++    if (g_nkc && !g_enc) encode_copies();                /* GTA2: before anything encoded from here */
+     return g_cb;
+ }
+ static void commit(int wait) {
+@@ -279,6 +480,7 @@
+             free(back);
+         }];
+     }
++    stats_gpu(g_cb);
+     [g_cb commit];
+     [g_last release];
+     g_last = g_cb, g_cb = nil;
+@@ -335,29 +537,39 @@
+         ensure_xfer(r);
+         memcpy(r->xfer.contents, r->s->px, (size_t)r->s->pitch * (size_t)r->s->h);
+         dispatch(g_unpack, r->color, r->xfer, &k);
++        g_st_up++, g_st_bytes += (uint64_t)r->s->pitch * (uint64_t)r->s->h;
+     }
+     r->gen = r->s->gen, r->stale = 0;
+ }
+-/* A texture's pixels as d3d_raster_prepare left them (argb, keyed). */
++/* A texture's pixels as d3d_raster_prepare left them (argb, keyed), or a
++ * bigger picture of them the host gives instead (GTA2 build:
++ * hle_metal_texture_hook, an HD pack's tile in its cache slot). */
++int (*hle_metal_texture_hook)(surf_t *s, int *w, int *h, const uint32_t **argb, const uint8_t **keyed);
++void (*hle_metal_free_hook)(surf_t *s);
+ static grec_t *texture(surf_t *s) {
+     grec_t *r = rec(s);
+     if (!s->argb) return NULL;
+-    if (!r->tex || (int)r->tex.width != s->w || (int)r->tex.height != s->h) {
++    int w = s->w, h = s->h;
++    const uint32_t *argb = s->argb;
++    const uint8_t *keyed = s->keyed;
++    int hd = hle_metal_texture_hook && hle_metal_texture_hook(s, &w, &h, &argb, &keyed);
++    if (!r->tex || (int)r->tex.width != w || (int)r->tex.height != h) {
+         [r->tex release], [r->key release];
+-        r->tex = new_tex(MTLPixelFormatBGRA8Unorm, s->w, s->h, MTLTextureUsageShaderRead, MTLStorageModeShared);
+-        r->key = new_tex(MTLPixelFormatR8Uint, s->w, s->h, MTLTextureUsageShaderRead, MTLStorageModeShared);
++        r->tex = new_tex(MTLPixelFormatBGRA8Unorm, w, h, MTLTextureUsageShaderRead, MTLStorageModeShared);
++        r->key = new_tex(MTLPixelFormatR8Uint, w, h, MTLTextureUsageShaderRead, MTLStorageModeShared);
+         r->tex_gen = 0;
+     }
+-    if (r->tex_gen != s->argb_gen || !r->tex_gen) {
++    if (r->tex_gen != s->argb_gen || !r->tex_gen || r->tex_hd != hd) {
+         if (r->tex_gen) {                                /* draws queued on the old pixels keep them */
+             [r->tex release], [r->key release];
+-            r->tex = new_tex(MTLPixelFormatBGRA8Unorm, s->w, s->h, MTLTextureUsageShaderRead, MTLStorageModeShared);
+-            r->key = new_tex(MTLPixelFormatR8Uint, s->w, s->h, MTLTextureUsageShaderRead, MTLStorageModeShared);
++            r->tex = new_tex(MTLPixelFormatBGRA8Unorm, w, h, MTLTextureUsageShaderRead, MTLStorageModeShared);
++            r->key = new_tex(MTLPixelFormatR8Uint, w, h, MTLTextureUsageShaderRead, MTLStorageModeShared);
+         }
+-        MTLRegion all = MTLRegionMake2D(0, 0, (NSUInteger)s->w, (NSUInteger)s->h);
+-        [r->tex replaceRegion:all mipmapLevel:0 withBytes:s->argb bytesPerRow:(NSUInteger)s->w * 4];
+-        [r->key replaceRegion:all mipmapLevel:0 withBytes:s->keyed bytesPerRow:(NSUInteger)s->w];
+-        r->tex_gen = s->argb_gen;
++        MTLRegion all = MTLRegionMake2D(0, 0, (NSUInteger)w, (NSUInteger)h);
++        [r->tex replaceRegion:all mipmapLevel:0 withBytes:argb bytesPerRow:(NSUInteger)w * 4];
++        [r->key replaceRegion:all mipmapLevel:0 withBytes:keyed bytesPerRow:(NSUInteger)w];
++        r->tex_gen = s->argb_gen, r->tex_hd = hd;
++        g_st_tex++, g_st_bytes += (uint64_t)w * (uint64_t)h * 5u;
+     }
+     return r;
+ }
+@@ -365,10 +577,11 @@
+ /* ---- passes ---- */
+ static void flush_batch(void);
+ static void end_pass(void) {
+-    if (!g_enc) return;
++    if (!g_enc) { if (g_nkc) encode_copies(); return; }
+     [g_enc endEncoding];
+     [g_enc release];
+     g_enc = nil, g_ts = g_zs = NULL;
++    if (g_nkc) encode_copies();                          /* GTA2: the copies waiting, in the pass's place */
+ }
+ /* A pass drawing into t (and its z-buffer): its pixels go up first if
+  * memory has newer ones, unless `whole` - all of it is about to be cleared. */
+@@ -383,6 +596,19 @@
+     pd.colorAttachments[0].texture = r->color;
+     pd.colorAttachments[0].loadAction = MTLLoadActionLoad;
+     pd.colorAttachments[0].storeAction = MTLStoreActionStore;
++    if (hle_metal_ao_on) {                               /* GTA2: the distance target, cleared once a frame */
++        if (!r->dist || (int)r->dist.width != t->w || (int)r->dist.height != t->h) {
++            [r->dist release];
++            r->dist = new_tex(MTLPixelFormatR32Float, t->w, t->h, MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead,
++                              MTLStorageModePrivate);
++            r->dist_frame = 0;
++        }
++        pd.colorAttachments[1].texture = r->dist;
++        pd.colorAttachments[1].loadAction = r->dist_frame == g_dist_frame ? MTLLoadActionLoad : MTLLoadActionClear;
++        pd.colorAttachments[1].clearColor = MTLClearColorMake(65504, 0, 0, 0);
++        pd.colorAttachments[1].storeAction = MTLStoreActionStore;
++        r->dist_frame = g_dist_frame;
++    }
+     if (z) {
+         grec_t *zr = zbuffer(z);
+         pd.depthAttachment.texture = zr->depth;
+@@ -416,8 +642,23 @@
+     default: return MTLBlendFactorOne;
+     }
+ }
++/* dist: 0 no distance target; 1 with it, kept by MIN; 2 with it, not written; 3 with it, replaced. */
++static id<MTLRenderPipelineState> make_pipe_d(id<MTLFunction> fs, int depth, int blend, int src, int dst, int write, int alpha,
++                                              int dist);
+ static id<MTLRenderPipelineState> make_pipe(id<MTLFunction> fs, int depth, int blend, int src, int dst, int write, int alpha) {
++    return make_pipe_d(fs, depth, blend, src, dst, write, alpha, 0);
++}
++static id<MTLRenderPipelineState> make_pipe_d(id<MTLFunction> fs, int depth, int blend, int src, int dst, int write, int alpha,
++                                              int dist) {
+     MTLRenderPipelineDescriptor *d = [[MTLRenderPipelineDescriptor alloc] init];
++    if (dist) {
++        d.colorAttachments[1].pixelFormat = MTLPixelFormatR32Float;
++        d.colorAttachments[1].writeMask = dist == 2 ? MTLColorWriteMaskNone : MTLColorWriteMaskRed;
++        if (dist == 1) {
++            d.colorAttachments[1].blendingEnabled = YES;
++            d.colorAttachments[1].rgbBlendOperation = d.colorAttachments[1].alphaBlendOperation = MTLBlendOperationMin;
++        }
++    }
+     d.vertexFunction = g_vs, d.fragmentFunction = fs;
+     d.colorAttachments[0].pixelFormat = MTLPixelFormatBGRA8Unorm;
+     d.colorAttachments[0].writeMask = !write ? MTLColorWriteMaskNone
+@@ -440,16 +681,27 @@
+ static id<MTLRenderPipelineState> pipe_for(const rstate_t *st) {
+     int depth = st->target->zbuf != NULL, alpha = has_alpha(st->target);
+     int blend = st->blend, src = blend ? st->srcblend : 0, dst = blend ? st->dstblend : 0;
+-    NSNumber *key = @(depth | alpha << 1 | blend << 2 | src << 3 | dst << 8);
++    int dist = hle_metal_ao_on ? (blend ? 2 : 1) : 0;    /* GTA2: translucent draws leave the distance */
++    NSNumber *key = @(depth | alpha << 1 | blend << 2 | src << 3 | dst << 8 | dist << 16);
+     id<MTLRenderPipelineState> p = g_pipes[key];
+     if (!p) {
+-        p = make_pipe(g_fs, depth, blend, src, dst, 1, alpha);
++        p = make_pipe_d(dist ? g_fs_d : g_fs, depth, blend, src, dst, 1, alpha, dist);
+         if (!p) return nil;
+         g_pipes[key] = p;
+         [p release];
+     }
+     return p;
+ }
++/* A clear's or a blit's pipeline with the distance target (replaced by "none"). */
++static id<MTLRenderPipelineState> dpipe(id<MTLFunction> fs, int depth, int colour, int alpha) {
++    NSNumber *key = @((fs == g_fs_blit_d) | depth << 1 | colour << 2 | alpha << 3);
++    id<MTLRenderPipelineState> p = g_dpipes[key];
++    if (!p) {
++        p = make_pipe_d(fs, depth, 0, 0, 0, colour, alpha, 3);
++        if (p) g_dpipes[key] = p, [p release];
++    }
++    return p;
++}
+ static id<MTLDepthStencilState> make_ds(int enabled, int write, int func) {
+     static const MTLCompareFunction f[9] = { MTLCompareFunctionAlways, MTLCompareFunctionNever, MTLCompareFunctionLess,
+         MTLCompareFunctionEqual, MTLCompareFunctionLessEqual, MTLCompareFunctionGreater, MTLCompareFunctionNotEqual,
+@@ -485,7 +737,23 @@
+     o->dif[0] = col->r, o->dif[1] = col->g, o->dif[2] = col->b, o->dif[3] = col->a;
+     o->spec[0] = col->sr, o->spec[1] = col->sg, o->spec[2] = col->sb, o->spec[3] = v->fog;
+     o->uv[0] = v->u, o->uv[1] = v->v;
++    memset(o->wp, 0, sizeof o->wp), memset(o->base, 0, sizeof o->base), o->mask[0] = o->mask[1] = 0;
+ }
++static int is_shadow(const rvert_t *v) {
++    return v->r == 0 && v->g == 0 && v->b == 0 && fabsf(v->a * 255.0f - 160.0f) < 0.5f;
++}
++/* GTA2: a sprite's shadow (d3ddll draws it with the sprite's texture, black,
++ * alpha 0xA0, blended by its alpha: sub_004BE060's quad at 0x004BE43B). */
++int hle_metal_is_sprite_shadow(const void *state, const void *va, const void *vb, const void *vc) {
++    const rstate_t *st = state;
++    return st->blend && st->srcblend == 5 && st->dstblend == 6 && st->tex && !st->flat && is_shadow(va) && is_shadow(vb) &&
++           is_shadow(vc);
++}
++/* The lit vertex at v's screen position, if the draw in progress has one. */
++static int lit_of(const rvert_t *v) {
++    for (int i = 0; i < g_lit_n; i++) if (g_lit_xy[i][0] == v->x && g_lit_xy[i][1] == v->y) return i;
++    return -1;
++}
+ 
+ static void flush_batch(void) {
+     if (g_bkind < 0 || !g_bcount) { g_bkind = -1; return; }
+@@ -506,13 +774,16 @@
+     gu_t u;
+     memset(&u, 0, sizeof u);
+     grec_t *tr = st->tex ? texture(st->tex) : NULL;
+-    u.a[0] = tr != NULL, u.a[1] = st->colorkey, u.a[2] = st->bilinear, u.a[3] = st->wrap_u;
++    static int point = -1;                               /* HLE_METAL_POINT: nearest only, a diagnostic for comparisons */
++    if (point < 0) point = getenv("HLE_METAL_POINT") != NULL;
++    u.a[0] = tr != NULL, u.a[1] = st->colorkey, u.a[2] = point ? 0 : st->bilinear, u.a[3] = st->wrap_u;
+     u.b[0] = st->wrap_v, u.b[1] = st->colorop, u.b[2] = st->colorarg1, u.b[3] = st->colorarg2;
+     u.c[0] = st->alphaop, u.c[1] = st->alphaarg1, u.c[2] = st->alphaarg2, u.c[3] = st->alphatest;
+     u.d[0] = st->alphafunc, u.d[1] = st->specular, u.d[2] = st->fog;
+     memcpy(u.tf, st->tfactor, sizeof u.tf);
+     u.fogc[0] = st->fog_r, u.fogc[1] = st->fog_g, u.fogc[2] = st->fog_b, u.fogc[3] = st->alpharef;
+     [g_enc setFragmentBytes:&u length:sizeof u atIndex:0];
++    [g_enc setFragmentBytes:&g_ls length:sizeof g_ls atIndex:1];
+     [g_enc setFragmentTexture:tr ? tr->tex : g_blank atIndex:0];
+     [g_enc setFragmentTexture:tr ? tr->key : g_blank_key atIndex:1];
+     [g_enc setVertexBuffer:g_vb offset:0 atIndex:0];
+@@ -532,16 +803,43 @@
+ }
+ 
+ /* ---- the renderer ---- */
++/* GTA2 build, the 3D view (gta2_view3d.m): each triangle that would be drawn,
++ * before it is batched; 1: not drawn. NULL unless the 3D view is drawing. */
++int (*hle_metal_tri_hook)(const void *st, const void *a, const void *b, const void *c);
+ static void m_triangle(const rstate_t *st, const rvert_t *a, const rvert_t *b, const rvert_t *c) {
+     if (!st->target) return;
++    g_draw_ts = st->target;                              /* GTA2: hle_metal_at_target's target with no pass open */
+     float area = (b->x - a->x) * (c->y - a->y) - (b->y - a->y) * (c->x - a->x);
+     if (area == 0 || !isfinite(area)) return;
+     /* Screen y runs down: a clockwise triangle has a positive area here. */
+     if (st->cull == 2 && area > 0) return;
+     if (st->cull == 3 && area < 0) return;
++    int (*hook)(const void *, const void *, const void *, const void *) = hle_metal_tri_hook;   /* read once: the exit clears it from another thread */
++    if (hook && hook(st, a, b, c)) return;
+     @autoreleasepool {
+         gv_t *o = batch(st, 0, 3);
+         put(&o[0], a, a), put(&o[1], b, st->flat ? a : b), put(&o[2], c, st->flat ? a : c);
++        /* GTA2, ambient occlusion: how many pixels a block spans at distance 1,
++         * from a tile seen flat (one distance; d3ddll's UVs span 63 texels of
++         * its 64 for a block): sqrt(screen area / texel area) * 63 * distance. */
++        if (hle_metal_ao_on && !st->blend && st->tex && st->tex->w == 64 && st->tex->h == 64 && a->rhw > 0.01f &&
++            a->rhw == b->rhw && a->rhw == c->rhw && g_bf_n < 256) {
++            float ta = ((b->u - a->u) * (c->v - a->v) - (b->v - a->v) * (c->u - a->u)) * 64.0f * 64.0f;
++            if (fabsf(ta) > 64.0f) g_bf_samples[g_bf_n++] = sqrtf(fabsf(area / ta)) * 63.0f / a->rhw;
++        }
++        /* GTA2: a sprite's shadow, softened when asked (hle_metal_shadows). */
++        if (g_ls.h[2] > 0 && hle_metal_is_sprite_shadow(st, a, b, c))
++            o[0].base[3] = o[1].base[3] = o[2].base[3] = 1;
++        int ia, ib, ic;                                  /* GTA2: lit by d3ddll, lit per pixel instead */
++        if (g_lit_n && hle_metal_pixel_lights && !st->flat && (ia = lit_of(a)) >= 0 && (ib = lit_of(b)) >= 0 &&
++            (ic = lit_of(c)) >= 0) {
++            int ix[3] = { ia, ib, ic };
++            for (int k = 0; k < 3; k++) {
++                memcpy(o[k].wp, g_lit_wp[ix[k]], sizeof g_lit_wp[0]), o[k].wp[3] = 1;
++                memcpy(o[k].base, g_lit_base[ix[k]], sizeof g_lit_base[0]);
++                o[k].mask[0] = g_lit_mask[0], o[k].mask[1] = g_lit_mask[1];
++            }
++        }
+     }
+ }
+ static void m_line(const rstate_t *st, const rvert_t *a, const rvert_t *b) {
+@@ -565,9 +863,10 @@
+         flush_batch();
+         int depth = t->zbuf != NULL, colour = (flags & 1) != 0;
+         if ((flags & 2) && !depth && !colour) return;
++        g_draw_ts = t;
+         begin_pass(t, colour && l == 0 && tp == 0 && r == t->w && b == t->h);
+         int alpha = has_alpha(t);
+-        id<MTLRenderPipelineState> p = g_clear_pipe[depth][colour][1];   /* all four: no alpha keeps 1 */
++        id<MTLRenderPipelineState> p = hle_metal_ao_on ? dpipe(g_fs_clear_d, depth, colour, 1) : g_clear_pipe[depth][colour][1];
+         [g_enc setRenderPipelineState:p];
+         [g_enc setDepthStencilState:g_ds[depth && (flags & 2)][depth && (flags & 2)][8]];
+         MTLScissorRect sr = { (NSUInteger)l, (NSUInteger)tp, (NSUInteger)(r - l), (NSUInteger)(b - tp) };
+@@ -600,13 +899,60 @@
+     ensure_xfer(r);
+     dispatch(g_pack, r->color, r->xfer, &k);
+     r->pending = [cb() retain], r->pending_epoch = r->epoch;
++}
++/* ---- GTA2 build: lazy locks ----
++ * GTA2 keeps its back buffer locked between frames: gbh_BeginScene unlocks
++ * it, gbh_EndScene locks it again (Vid_FreeSurface, Vid_GetSurface). A lock
++ * hands the game a pointer to the pixels, so it brought them down from the
++ * GPU at once - a wait for the whole frame, and when the lock ended, all of
++ * them went back up before the next frame was drawn over them. Instead the
++ * lock guards the pixels' pages (PROT_NONE): the first access to them, by
++ * the game or by anything else, faults (hle_metal_fault), brings them down,
++ * and lets it through, as the lock would have. A lock nothing touches costs
++ * nothing, and the GPU keeps the newer pixels. Only for pixels with pages of
++ * their own: a heap block from a page start (its 16-byte header the only
++ * other thing there) with at least a page after the pixels. */
++int hle_metal_lazy_locks;
++static grec_t *g_guarded[8];
++static int g_nguarded, g_in_fault;
++static int guard_range(surf_t *s, uintptr_t *lo, uintptr_t *hi) {
++    uintptr_t pg = (uintptr_t)getpagesize(), px = (uintptr_t)s->px;
++    size_t n = (size_t)s->pitch * (size_t)s->h;
++    if (!px || !n || !hle_heap_ok(s->px) || hle_heap_size(s->px) < n + pg) return 0;
++    *lo = px & ~(pg - 1);
++    if (px - *lo > 16) return 0;                         /* more than its header shares the first page */
++    *hi = (px + n + pg - 1) & ~(pg - 1);
++    return 1;
++}
++static void unguard(grec_t *r) {
++    if (!r->guard_lo) return;
++    mprotect((void *)r->guard_lo, r->guard_hi - r->guard_lo, PROT_READ | PROT_WRITE);
++    r->guard_lo = r->guard_hi = 0;
++    for (int i = 0; i < g_nguarded; i++) if (g_guarded[i] == r) { g_guarded[i] = g_guarded[--g_nguarded]; break; }
++}
++static int guard(grec_t *r) {
++    uintptr_t lo, hi;
++    gpk_t k;
++    if (g_nguarded == 8 || !fmt_of(r->s, &k) || !guard_range(r->s, &lo, &hi)) return 0;
++    if (mprotect((void *)lo, hi - lo, PROT_NONE)) return 0;
++    r->guard_lo = lo, r->guard_hi = hi;
++    g_guarded[g_nguarded++] = r;
++    return 1;
+ }
+ static void finish_download(grec_t *r) {
++    int guarded = r->guard_lo != 0;
+     [r->pending release];
+     r->pending = nil;
++    if (guarded) mprotect((void *)r->guard_lo, r->guard_hi - r->guard_lo, PROT_READ | PROT_WRITE);
+     memcpy(r->s->px, r->xfer.contents, (size_t)r->s->pitch * (size_t)r->s->h);
++    g_st_down++, g_st_bytes += (uint64_t)r->s->pitch * (uint64_t)r->s->h;
+     if (r->pending_epoch == r->epoch) r->dirty = 0, forget_dirty(r);
+-    hle_dd_mark(r->s);
++    if (guarded) {                                       /* still older than the GPU's: guarded again */
++        if (r->dirty) mprotect((void *)r->guard_lo, r->guard_hi - r->guard_lo, PROT_NONE);
++        else unguard(r);
++    }
++    if (g_in_fault && r->s->primary) r->s->gen++;        /* no presenting from a fault: the next frame shows it */
++    else hle_dd_mark(r->s);
+     r->gen = r->s->gen, r->stale = 0;
+ }
+ /* One surface's pixels into memory, now: DirectDraw is about to touch it. */
+@@ -614,17 +960,54 @@
+     @autoreleasepool {
+         if (g_bkind >= 0 && (g_bst.tex == s || g_bst.target == s)) flush_batch();
+         grec_t *r = (grec_t *)s->gpu;
++        if (r) unguard(r);                               /* the host touches it now, not through a fault */
+         if (!r || !r->dirty) return;
+         flush_batch();
+         if (r->pending && r->pending_epoch != r->epoch) {    /* an older picture: it can wait */
++            stats_wait(r->pending);
+             [r->pending waitUntilCompleted];
+             finish_download(r);
+         }
+         if (!r->pending) { start_download(r); commit(0); }
++        g_st_sync++;
++        stats_wait(r->pending);
+         [r->pending waitUntilCompleted];
+         finish_download(r);
+     }
+ }
++/* Lock: guard the pixels instead of bringing them down, when the GPU has
++ * the newer ones. 0: DirectDraw touches it as before. */
++static int m_lock(surf_t *s) {
++    grec_t *r = (grec_t *)s->gpu;
++    if (!hle_metal_lazy_locks || !r) return 0;
++    if (r->guard_lo) return 1;                           /* a lock inside a lock: guarded already */
++    if (!r->dirty || !guard(r)) return 0;
++    g_st_lazy++;
++    return 1;
++}
++/* Unlock: an untouched lock leaves the GPU's pixels the newer ones. */
++static void m_unlock(surf_t *s) {
++    grec_t *r = (grec_t *)s->gpu;
++    if (r && r->guard_lo && s->locks == 0) unguard(r);
++}
++/* A fault: if it is in guarded pixels, they come down now and the access
++ * goes ahead (1); otherwise not this file's (0). Called from the host's
++ * SIGBUS/SIGSEGV handler, on the faulting thread, which holds the machine
++ * lock and is not inside this file (its own reads and writes of guarded
++ * pixels lift the guard first). */
++int hle_metal_fault(void *addr) {
++    uintptr_t a = (uintptr_t)addr;
++    for (int i = 0; i < g_nguarded; i++) {
++        grec_t *r = g_guarded[i];
++        if (a < r->guard_lo || a >= r->guard_hi) continue;
++        g_st_fault++;
++        g_in_fault = 1;
++        m_touch(r->s);
++        g_in_fault = 0;
++        return 1;
++    }
++    return 0;
++}
+ /* Every surface the GPU holds newer pixels of, into memory. */
+ static void m_sync(void) {
+     @autoreleasepool {
+@@ -636,6 +1019,7 @@
+                 finish_download(g_dirty[i--]);           /* it may have left the list */
+             }
+         for (int i = 0; i < g_ndirty; i++) start_download(g_dirty[i]);
++        if (g_cb) g_st_stall++;
+         commit(1);
+         while (g_ndirty) {
+             grec_t *r = g_dirty[0];
+@@ -651,19 +1035,230 @@
+  * waits for the GPU. With none on its way (the first flip, or one after a
+  * flip of pixels from memory), the flip waits for its own. The front stays newer on the GPU than in memory until
+  * DirectDraw touches it. */
+-#define RING 3
++/* GTA2 build, direct presentation (hle_metal_direct): the flip copies the new
++ * front into one of the ring's textures on the GPU instead, and the host's
++ * presenter draws that texture into its own frame (hle_metal_frame): nothing
++ * comes down to memory or goes back up for the picture. It shows the flip's
++ * own frame, not the one before (the memory path's frame of latency). The presenter's
++ * Metal command buffers run on SDL's queue, not this one, so nothing orders
++ * a texture's next copy after their reads of it: an entry the presenter took
++ * is not copied into again until `lag` more frames have been taken, by when
++ * the layer (at most that many drawables) has had the reading frame done. */
++#define RING 8
+ static id<MTLBuffer> g_ring[RING];
++static id<MTLTexture> g_ring_tex[RING];
++static int g_ring_on_gpu[RING];                                   /* this entry's frame is its texture */
++static gpk_t g_ring_fmt[RING];                                    /* ...in its surface's format */
++static uint64_t g_ring_taken[RING], g_taken;                      /* the presenter's frames that drew each */
+ static id<MTLCommandBuffer> g_ring_cb[RING];
+ static int g_show = -1, g_coming = -1;                            /* ring entries: shown, on its way */
+ static int g_show_new;                                            /* not yet seen by the presenter */
+ static uint32_t g_show_gen, g_flip_ms;
+ static surf_t *g_show_s;                                          /* the primary they are of */
+-static void show_none(void) { g_show = g_coming = -1, g_show_s = NULL; }
++static int g_gpu_frame = -1;                                      /* m_frame's choice, when on the GPU */
++static int g_prev_show = -1;                                      /* the frame shown before g_show, done on the GPU */
++/* The ring entry of the last flip made on the GPU (-1: that flip was not),
++ * and during a flip the one before it: the frame of latency at 60 and 120
++ * (gta2_present_pick.h) is the flip before, also when the presenter lost
++ * its frame in between (a download of the front marks it written). */
++static int g_last_flip = -1, g_flip_chain = -1;
++int hle_metal_direct;
++/* Called after a flip's frame is copied into ring entry `slot`, with the
++ * command buffer that copies it (committed after): work there is done when
++ * the frame is (GTA2's bloom). */
++void (*hle_metal_flip_hook)(void *cmdbuf, void *frame, int slot, const uint32_t bits[4]);
++/* Direct presentation: wait for the newest frame's copy (1, the default:
++ * the frame of its own tick on screen), or a steady frame of latency (0:
++ * on a flip the frame flipped before it, gta2_present_pick.h - for 60 and
++ * 120 frames a second, where a frame is 16 or 8 ms and a wait would hold
++ * the CPU and the GPU in turn). */
++int hle_metal_wait_latest = 1;
++static int g_lag = 3;
++static void show_none(void) { g_show = g_coming = g_gpu_frame = g_prev_show = -1, g_show_s = NULL; }
++void *hle_metal_device(void) { return g_dev; }
++/* GTA2 build, per-pixel lighting: the lights for the draws from here (a
++ * change ends the batch, whose draws keep the lights they were made with). */
++void hle_metal_lights(int n, const float (*l)[12], float ambient) {
++    if (n < 0 || n > LIGHTS) n = 0;
++    ls_t next;
++    memset(&next, 0, sizeof next);
++    next.h[0] = (float)n, next.h[1] = ambient, next.h[2] = g_ls.h[2];   /* h[2]: hle_metal_shadows' */
++    next.h[3] = g_ls.h[3];                               /* h[3]: hle_metal_aniso's */
++    for (int i = 0; i < n; i++) memcpy(next.l[3 * i], l[i], sizeof l[i]);
++    if (!memcmp(&next, &g_ls, sizeof next)) return;
++    @autoreleasepool { flush_batch(); }
++    g_ls = next;
++}
++/* GTA2 build, ambient occlusion: the distance target on or off (a change ends
++ * the pass: its pipelines have one attachment more or less); during
++ * hle_metal_at_target's callback, the world's distances (R16Float, NULL if
++ * none this frame) and the pixels a block spans at distance 1 (0: unknown). */
++void hle_metal_ao(int on) {
++    on = on != 0;
++    if (on == hle_metal_ao_on) return;
++    @autoreleasepool { flush_batch(); end_pass(); }
++    hle_metal_ao_on = on, g_bf_n = 0;
++}
++void *hle_metal_world_dist(float *block_px) {
++    if (block_px) *block_px = g_block_f;
++    return g_at_dist;
++}
++/* GTA2 build, anisotropic filtering: at most `taps` bilinear taps along a
++ * pixel's longer extent in the texture (2..16), 0 or 1 off. */
++void hle_metal_aniso(int taps) {
++    float t = taps >= 2 && taps <= 16 ? (float)taps : 0;
++    if (t == g_ls.h[3]) return;
++    @autoreleasepool { flush_batch(); }
++    g_ls.h[3] = t;
++}
++/* GTA2 build, soft shadows: the penumbra's radius in texels of the sprite (0 off). */
++void hle_metal_shadows(float radius) {
++    float r = radius > 0 && radius <= 4 ? radius : 0;
++    if (r == g_ls.h[2]) return;
++    @autoreleasepool { flush_batch(); }
++    g_ls.h[2] = r;
++}
++/* The next draw's vertices that d3ddll lights: their screen position, world
++ * position and unlit colour times shade (0..255), and the lights (bits of
++ * the set) that reach it; n 0 when none. */
++void hle_metal_lit_prim(int n, const float (*xy)[2], const float (*wp)[3], const float (*base)[3], const uint32_t mask[2]) {
++    g_lit_n = n < 0 || n > 4 ? 0 : n;
++    if (!g_lit_n) return;
++    g_lit_mask[0] = mask[0], g_lit_mask[1] = mask[1];
++    memcpy(g_lit_xy, xy, sizeof g_lit_xy[0] * (size_t)g_lit_n);
++    memcpy(g_lit_wp, wp, sizeof g_lit_wp[0] * (size_t)g_lit_n);
++    memcpy(g_lit_base, base, sizeof g_lit_base[0] * (size_t)g_lit_n);
++}
++void hle_metal_direct_lag(int frames) { g_lag = frames < 1 ? 1 : frames > RING - 3 ? RING - 3 : frames; }
++/* fn sees the target being drawn as it is now (GTA2: its world, before the
++ * HUD), with the command buffer drawing it: what it encodes runs between the
++ * draws so far and the next. With no pass drawing (the 3D view: every
++ * triangle of the world was left out, so none began one), the target of the
++ * last triangle or clear is begun as a pass would begin it - its pixels up
++ * from memory if those are newer, unless `whole`: fn draws all of it - so
++ * that it is marked drawn on the GPU and the flip shows it. Nothing when no
++ * target is known. */
++void hle_metal_at_target_ex(void (*fn)(void *cmdbuf, void *color, const uint32_t bits[4]), int whole) {
++    if (!fn || !g_dev) return;
++    @autoreleasepool {
++        flush_batch();
++        surf_t *t = g_ts ? g_ts : g_draw_ts;
++        gpk_t k;
++        if (!t || !fmt_of(t, &k)) return;
++        if (!g_ts) begin_pass(t, whole);
++        grec_t *r = (grec_t *)t->gpu;
++        if (!r || !r->color) return;
++        end_pass();                                      /* the next draw loads what is there */
++        g_at_dist = hle_metal_ao_on && r->dist && r->dist_frame == g_dist_frame ? r->dist : nil;
++        fn(cb(), r->color, k.bits);
++        g_at_dist = nil;
++    }
++}
++/* fn sees the open pass's target, as before the 3D view (with it off, GTA2's
++ * picture effects keep exactly this path): nothing when no pass is open. */
++void hle_metal_at_target(void (*fn)(void *cmdbuf, void *color, const uint32_t bits[4])) {
++    if (!fn || !g_dev) return;
++    @autoreleasepool {
++        flush_batch();
++        surf_t *t = g_ts;
++        grec_t *r = t ? (grec_t *)t->gpu : NULL;
++        gpk_t k;
++        if (!r || !r->color || !fmt_of(t, &k)) return;
++        end_pass();                                      /* the next draw loads what is there */
++        g_at_dist = hle_metal_ao_on && r->dist && r->dist_frame == g_dist_frame ? r->dist : nil;
++        fn(cb(), r->color, k.bits);
++        g_at_dist = nil;
++    }
++}
++/* GTA2 build, the 3D view: the texels (x, y, w, h) of the texture surface
++ * `tex` as the draws from here would see them, into dst (an id<MTLTexture>,
++ * BGRA8, shader-writable) at (dx, dy), on the GPU, in the command stream's
++ * order. 0 ok, -1 nothing copied. Texels the colour key cuts become
++ * transparent black; an HD pack's bigger picture is taken nearest at the
++ * surface's own size.
++ *
++ * A texture's pixels never change under the work queued on them (texture()
++ * makes a new one for new pixels), so the copy keeps the texture as it is
++ * now, and a cache slot the game reuses later in the frame does not change
++ * it. It is encoded, with the others waiting, at the next point where the
++ * command buffer takes something new (cb() with no pass open, end_pass):
++ * the pass being drawn is not broken once per sprite, and whatever is
++ * encoded after it, as hle_metal_at_target's callback, comes after the
++ * copies. */
++typedef struct { id<MTLTexture> tex, key, dst; int32_t k[12]; } kcopy_t;
++#define KCOPIES 4096
++static kcopy_t g_kc[KCOPIES];
++static void encode_copies(void) {
++    int n = g_nkc;
++    g_nkc = 0;                                           /* cb() below must not come back here */
++    if (!g_cb) g_cb = [[g_q commandBuffer] retain];
++    id<MTLComputeCommandEncoder> e = [g_cb computeCommandEncoder];
++    [e setComputePipelineState:g_keycopy];
++    for (int i = 0; i < n; i++) {
++        kcopy_t *c = &g_kc[i];
++        [e setTexture:c->tex atIndex:0];
++        [e setTexture:c->key atIndex:1];
++        [e setTexture:c->dst atIndex:2];
++        [e setBytes:c->k length:sizeof c->k atIndex:0];
++        [e dispatchThreads:MTLSizeMake((NSUInteger)c->k[2], (NSUInteger)c->k[3], 1) threadsPerThreadgroup:MTLSizeMake(16, 16, 1)];
++        [c->tex release], [c->key release], [c->dst release];
++    }
++    [e endEncoding];
++}
++int hle_metal_copy_texels(void *tex, int x, int y, int w, int h, void *dst, int dx, int dy) {
++    surf_t *s = tex;
++    id<MTLTexture> d = dst;
++    if (!s || !d || !g_dev || !g_keycopy || w <= 0 || h <= 0 || x < 0 || y < 0 || x + w > s->w || y + h > s->h) return -1;
++    if (dx < 0 || dy < 0 || dx + w > (int)d.width || dy + h > (int)d.height || d.pixelFormat != MTLPixelFormatBGRA8Unorm)
++        return -1;
++    @autoreleasepool {
++        grec_t *r = texture(s);
++        if (!r || !r->tex || !r->key) return -1;
++        if (g_nkc == KCOPIES) end_pass();                /* that many waiting: out now (encode_copies) */
++        kcopy_t *c = &g_kc[g_nkc++];
++        c->tex = [r->tex retain], c->key = [r->key retain], c->dst = [d retain];
++        int32_t k[12] = { x, y, w, h, dx, dy, 0, 0, s->w, s->h, (int32_t)r->tex.width, (int32_t)r->tex.height };
++        memcpy(c->k, k, sizeof k);
++    }
++    return 0;
++}
++/* The frame the last hle_dd_frame chose, when it is a texture: NULL when the
++ * primary's pixels (memory's, or a packed frame) are the picture. `take`
++ * says the presenter draws it now. bits: red, green, blue, alpha widths. */
++void *hle_metal_frame(int take, int *w, int *h, uint32_t bits[4]) {
++    if (g_gpu_frame < 0 || !g_ring_tex[g_gpu_frame]) return NULL;
++    int i = g_gpu_frame, p = g_prev_show;
++    /* At 60 and 120 a steady frame of latency: on a flip the frame flipped
++     * before it, each frame drawn once, in order (gta2_present_pick.h). */
++    int prev_ok = p >= 0 && p != i && g_ring_on_gpu[p] && g_ring_tex[p] && g_ring_tex[p].width == g_ring_tex[i].width &&
++                  g_ring_tex[p].height == g_ring_tex[i].height;
++    if (gta2_present_pick_prev(hle_metal_wait_latest, hle_dd_flipping(), prev_ok)) {
++        i = p;
++        if (take) g_st_present_prev++;
++    }
++    if (w) *w = (int)g_ring_fmt[i].dim[0];
++    if (h) *h = (int)g_ring_fmt[i].dim[1];
++    if (bits) memcpy(bits, g_ring_fmt[i].bits, sizeof g_ring_fmt[i].bits);
++    if (take) {
++        /* The presenter draws on SDL's queue, which nothing orders after this
++         * one: the frame's copy must be done before it is read. It was just
++         * committed with the frame, so this is that frame's GPU time at most. */
++        if (g_ring_cb[i] && g_ring_cb[i].status < MTLCommandBufferStatusCompleted) {
++            stats_wait(g_ring_cb[i]);
++            uint64_t t0 = now_us();
++            [g_ring_cb[i] waitUntilCompleted];
++            g_st_present_wait_us += now_us() - t0, g_st_present_waits++;
++        }
++        g_ring_taken[i] = ++g_taken;
++    }
++    return g_ring_tex[i];
++}
+ 
+ /* The frame to show for the primary, or NULL for its own pixels. Also
+  * finishes downloads that are done, waiting for none. */
+ static const uint8_t *m_frame(surf_t *p) {
+     static int busy;
++    g_gpu_frame = -1;
+     if (busy) return NULL;
+     busy = 1;
+     for (int i = 0; i < g_ndirty; i++) {
+@@ -680,29 +1275,72 @@
+     /* The game has stopped flipping: its last frame, once it is down. */
+     if (g_coming >= 0 && g_coming != g_show && hle_ticks_ms() - g_flip_ms > 100 &&
+         g_ring_cb[g_coming].status >= MTLCommandBufferStatusCompleted) g_show = g_coming;
++    if (g_ring_on_gpu[g_show]) { g_gpu_frame = g_show; return NULL; }   /* the presenter draws it (hle_metal_frame) */
+     return (const uint8_t *)g_ring[g_show].contents;
+ }
++/* A ring entry to put the next frame in: never the one shown, and in direct
++ * presentation none the presenter drew in its last `lag` frames. */
++static int ring_free(void) {
++    for (int i = 0; i < RING; i++) {
++        if (i == g_show || i == g_prev_show || i == g_flip_chain) continue;   /* shown, the fallback, the flip before */
++        if (hle_metal_direct && g_ring_taken[i] && g_taken - g_ring_taken[i] <= (uint64_t)g_lag) continue;
++        return i;
++    }
++    return -1;                                           /* not with lag <= RING - 3: show, prev and lag leave one */
++}
++static int cmpf(const void *a, const void *b) { float x = *(const float *)a, y = *(const float *)b; return (x > y) - (x < y); }
+ static void show_flip(grec_t *r) {
++    g_dist_frame++;                                      /* GTA2, ambient occlusion: the next frame's distances */
++    if (g_bf_n >= 8) {                                   /* the frame's median, the scale the next frame uses */
++        qsort(g_bf_samples, (size_t)g_bf_n, sizeof g_bf_samples[0], cmpf);
++        g_block_f = g_bf_samples[g_bf_n / 2];
++    }
++    g_bf_n = 0;
+     gpk_t k;
+     if (!fmt_of(r->s, &k)) { show_none(); return; }
+     if (g_coming >= 0) {
++        stats_wait(g_ring_cb[g_coming]);
+         [g_ring_cb[g_coming] waitUntilCompleted];        /* started a frame ago: done by now */
+         g_show = g_coming, g_show_s = r->s;
+     }
+     g_show_new = 1;                                      /* this flip's mark is not a change */
+-    int i = 0;
+-    while (i == g_show) i++;
+-    NSUInteger n = (NSUInteger)r->s->pitch * (NSUInteger)r->s->h;
+-    if (!g_ring[i] || g_ring[i].length < n) {
+-        [g_ring[i] release];
+-        g_ring[i] = [g_dev newBufferWithLength:n options:MTLResourceStorageModeShared];
+-    }
++    int i = ring_free();
++    if (i < 0) { show_none(); return; }
+     end_pass();
+-    dispatch(g_pack, r->color, g_ring[i], &k);
++    if (hle_metal_direct) {                              /* stays on the GPU: a copy the presenter reads */
++        if (!g_ring_tex[i] || (int)g_ring_tex[i].width != r->s->w || (int)g_ring_tex[i].height != r->s->h) {
++            [g_ring_tex[i] release];
++            g_ring_tex[i] = new_tex(MTLPixelFormatBGRA8Unorm, r->s->w, r->s->h, MTLTextureUsageShaderRead,
++                                    MTLStorageModePrivate);
++        }
++        id<MTLBlitCommandEncoder> b = [cb() blitCommandEncoder];
++        [b copyFromTexture:r->color sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0, 0, 0)
++                sourceSize:MTLSizeMake((NSUInteger)r->s->w, (NSUInteger)r->s->h, 1)
++                 toTexture:g_ring_tex[i] destinationSlice:0 destinationLevel:0 destinationOrigin:MTLOriginMake(0, 0, 0)];
++        [b endEncoding];
++        if (hle_metal_flip_hook) hle_metal_flip_hook(cb(), g_ring_tex[i], i, k.bits);
++        g_ring_on_gpu[i] = 1, g_ring_fmt[i] = k, g_ring_taken[i] = 0;
++        g_st_direct++;
++        g_prev_show = g_flip_chain >= 0 && g_ring_on_gpu[g_flip_chain] ? g_flip_chain : -1;   /* the flip before: shown while i is made */
++        g_last_flip = i;
++    } else {
++        NSUInteger n = (NSUInteger)r->s->pitch * (NSUInteger)r->s->h;
++        if (!g_ring[i] || g_ring[i].length < n) {
++            [g_ring[i] release];
++            g_ring[i] = [g_dev newBufferWithLength:n options:MTLResourceStorageModeShared];
++        }
++        dispatch(g_pack, r->color, g_ring[i], &k);
++        g_ring_on_gpu[i] = 0;
++        g_st_packed++;
++    }
+     commit(0);
+     [g_ring_cb[i] release];
+     g_ring_cb[i] = [g_last retain];
+     g_flip_ms = hle_ticks_ms();
++    if (hle_metal_direct) {                              /* the new frame at once: hle_metal_frame waits for its copy */
++        g_show = i, g_show_s = r->s, g_coming = -1;
++        return;
++    }
+     if (g_show < 0 || g_show_s != r->s) {               /* nothing to show yet (memory's pixels are older): this one, now */
+         [g_ring_cb[i] waitUntilCompleted];
+         g_show = i, g_show_s = r->s, g_coming = -1;
+@@ -721,8 +1359,16 @@
+ 
+ /* ---- DirectDraw's side ---- */
+ static void m_free(surf_t *s) {
++    if (hle_metal_free_hook) hle_metal_free_hook(s);
++    /* The heap reads the blocks' headers, on guarded pages: none stays
++     * guarded while a surface goes. One still locked comes down instead. */
++    for (int i = g_nguarded - 1; i >= 0; i--) {
++        grec_t *g = g_guarded[i];
++        if (g->s->locks) m_touch(g->s); else unguard(g);
++    }
+     @autoreleasepool { flush_batch(); }                  /* a batch may draw with it */
+     if (s == g_show_s) show_none();
++    if (s == g_draw_ts) g_draw_ts = NULL;
+     grec_t *r = (grec_t *)s->gpu;
+     if (!r) return;
+     forget_dirty(r);
+@@ -745,8 +1391,11 @@
+      * (gen + 1) after this. */
+     if (b) b->s = front, b->gen = front->gen + 1, b->stale = !b_ok && !b->dirty;
+     if (f) f->s = back, f->gen = back->gen, f->stale = !f_ok && !f->dirty;
++    g_st_flips++, g_flip_chain = g_last_flip, g_last_flip = -1;   /* a flip not made on the GPU breaks the chain */
++    stats_flip();
++    stats_tick();
+     if (b && b->dirty) @autoreleasepool { show_flip(b); }
+-    else show_none();
++    else show_none(), g_st_mem++;
+ }
+ /* A blit on the GPU, when either end has newer pixels there: the
+  * destination becomes the GPU's. Not for a surface onto itself, nor
+@@ -768,7 +1417,8 @@
+         /* An empty destination is no pass at all: nothing changes. */
+         if ((dl > d->w || dt > d->h || dr < 0 || db < 0)) return 1;
+         begin_pass(d, 0);
+-        [g_enc setRenderPipelineState:g_blit_pipe[d->zbuf != NULL][has_alpha(d)]];
++        [g_enc setRenderPipelineState:hle_metal_ao_on ? dpipe(g_fs_blit_d, d->zbuf != NULL, 1, has_alpha(d))
++                                                      : g_blit_pipe[d->zbuf != NULL][has_alpha(d)]];
+         [g_enc setDepthStencilState:g_ds[0][0][8]];
+         int l = dl < 0 ? 0 : dl, t = dt < 0 ? 0 : dt, r = dr > d->w ? d->w : dr, b = db > d->h ? d->h : db;
+         if (l >= r || t >= b) return 1;
+@@ -796,6 +1446,36 @@
+     return 1;
+ }
+ 
++/* GTA2 build: DirectDraw's colour fill (Vid_ClearScreen) on a surface the
++ * GPU draws into: a clear in its pass, as m_clear, instead of bringing the
++ * pixels down to fill them in memory and sending them back up. The value is
++ * in the surface's format; each channel goes to 8 bits by repeating its bits,
++ * which the pack rounds back to the same value. Not for the primary (a fill
++ * there is shown from memory), nor formats the kernels cannot carry. */
++static uint32_t widen8(uint32_t v, uint32_t sh, uint32_t bits) {
++    if (!bits) return 255;
++    uint32_t q = (v >> sh) & ((1u << bits) - 1u);
++    if (bits >= 8) return q >> (bits - 8);
++    uint32_t o = q << (8 - bits), top = o;
++    for (uint32_t s = bits; s < 8; s += bits) o |= top >> s;
++    return o;
++}
++static int m_fill(surf_t *d, int l, int t, int r, int b, uint32_t colour) {
++    grec_t *rd = (grec_t *)d->gpu;
++    gpk_t k;
++    if (d->primary || !rd || !rd->color || !fmt_of(d, &k)) return 0;
++    if (l < 0) l = 0;
++    if (t < 0) t = 0;
++    if (r > d->w) r = d->w;
++    if (b > d->h) b = d->h;
++    if (l >= r || t >= b) return 1;                      /* nothing to fill */
++    uint32_t argb = widen8(colour, k.sh[3], k.bits[3]) << 24 | widen8(colour, k.sh[0], k.bits[0]) << 16
++                  | widen8(colour, k.sh[1], k.bits[1]) << 8 | widen8(colour, k.sh[2], k.bits[2]);
++    m_clear(d, l, t, r, b, 1, argb, 0);
++    g_st_fill++;
++    return 1;
++}
++
+ static const d3d_gpu_t g_metal = { "metal", m_triangle, m_line, m_clear, m_end_scene, m_sync };
+ 
+ int hle_d3d_metal_enable(void) {
+@@ -812,11 +1492,17 @@
+         g_vs = [lib newFunctionWithName:@"vs"], g_fs = [lib newFunctionWithName:@"fs"];
+         g_fs_clear = [lib newFunctionWithName:@"fs_clear"];
+         g_fs_blit = [lib newFunctionWithName:@"fs_blit"];
++        g_fs_d = [lib newFunctionWithName:@"fs_d"], g_fs_clear_d = [lib newFunctionWithName:@"fs_clear_d"];
++        g_fs_blit_d = [lib newFunctionWithName:@"fs_blit_d"];
+         id<MTLFunction> pk = [lib newFunctionWithName:@"pack"], up = [lib newFunctionWithName:@"unpack"];
+         g_pack = [g_dev newComputePipelineStateWithFunction:pk error:&err];
+         g_unpack = [g_dev newComputePipelineStateWithFunction:up error:&err];
+-        [pk release], [up release], [lib release];
++        id<MTLFunction> kc = [lib newFunctionWithName:@"keycopy"];
++        g_keycopy = [g_dev newComputePipelineStateWithFunction:kc error:&err];
++        [pk release], [up release], [kc release], [lib release];
+         if (!g_pack || !g_unpack) { fprintf(stderr, "[metal] the kernels failed\n"); return -1; }
++        if (!g_keycopy)                                  /* GTA2: only the 3D view's copies go (they answer -1) */
++            fprintf(stderr, "[metal] the 3D view's copy kernel failed: %s\n", err ? err.localizedDescription.UTF8String : "?");
+         for (int d = 0; d < 2; d++)
+             for (int c = 0; c < 2; c++)
+                 for (int a = 0; a < 2; a++) g_clear_pipe[d][c][a] = make_pipe(g_fs_clear, d, 0, 0, 0, c, a);
+@@ -826,6 +1512,7 @@
+             for (int w = 0; w < 2; w++)
+                 for (int f = 0; f < 9; f++) g_ds[e][w][f] = make_ds(e, w, f);
+         g_pipes = [[NSMutableDictionary alloc] init];
++        g_dpipes = [[NSMutableDictionary alloc] init];
+         g_blank = new_tex(MTLPixelFormatBGRA8Unorm, 1, 1, MTLTextureUsageShaderRead, MTLStorageModeShared);
+         g_blank_key = new_tex(MTLPixelFormatR8Uint, 1, 1, MTLTextureUsageShaderRead, MTLStorageModeShared);
+         uint32_t white = 0xFFFFFFFFu;
+@@ -837,6 +1524,9 @@
+         hle_dd_sync_hook = m_touch;
+         hle_dd_blit_hook = m_blit;
+         hle_dd_frame_hook = m_frame;
++        hle_dd_lock_hook = m_lock;
++        hle_dd_unlock_hook = m_unlock;
++        hle_dd_fill_hook = m_fill;
+         hle_d3d_gpu = &g_metal;
+         fprintf(stderr, "[metal] drawing on %s\n", g_dev.name.UTF8String);
+         if (trace()) fprintf(stderr, "[metal] HLE_METALTRACE on\n");

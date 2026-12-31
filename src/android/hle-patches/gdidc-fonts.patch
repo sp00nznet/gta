@@ -1,0 +1,45 @@
+--- a/gdidc.c
++++ b/gdidc.c
+@@ -201,12 +201,34 @@
+ }
+ static void g_RemoveFontResourceA(void) { RET(1, 1); }
+ 
++#ifdef __ANDROID__
++/* GTA2 on Android (src/android): no fontconfig and no
++ * Liberation; the system's own faces in /system/fonts stand in, Roboto the
++ * last resort. */
++static const char *android_font(const char *family, int bold, int italic, char *path, size_t n) {
++    const char *file;
++    if (strstr(family, "Serif"))
++        file = bold && italic ? "NotoSerif-BoldItalic.ttf" : bold ? "NotoSerif-Bold.ttf" : italic ? "NotoSerif-Italic.ttf"
++             : "NotoSerif-Regular.ttf";
++    else if (strstr(family, "Mono")) file = "DroidSansMono.ttf";
++    else file = bold ? "DroidSans-Bold.ttf" : "DroidSans.ttf";
++    snprintf(path, n, "/system/fonts/%s", file);
++    if (access(path, R_OK) == 0) return path;
++    snprintf(path, n, "/system/fonts/Roboto-Regular.ttf");
++    if (access(path, R_OK) == 0) return path;
++    return NULL;
++}
++#endif
+ const char *hle_font_file(const char *face, int bold, int italic) {
+     static char path[512];
+     for (int i = 0; i < g_nadded; i++) if (!strcasecmp(g_added[i].family, face)) return g_added[i].path;   /* ponytail: one file per face, its style whatever bold asks */
+     const char *family = "Liberation Sans", *style = bold && italic ? "Bold Italic" : bold ? "Bold" : italic ? "Italic" : "Regular";
+     if (!strncasecmp(face, "Times", 5) || !strcasecmp(face, "MS Serif") || !strcasecmp(face, "Georgia")) family = "Liberation Serif";
+     else if (!strncasecmp(face, "Courier", 7) || !strcasecmp(face, "Fixedsys") || !strcasecmp(face, "Terminal")) family = "Liberation Mono";
++#ifdef __ANDROID__
++    (void)style;
++    return android_font(family, bold, italic, path, sizeof path);
++#else
+     char cmd[256];
+     snprintf(cmd, sizeof cmd, "fc-match -f '%%{file}' '%s:style=%s' 2>/dev/null", family, style);
+     FILE *p = popen(cmd, "r");
+@@ -236,6 +258,7 @@
+              bold && italic ? " Bold Italic" : bold ? " Bold" : italic ? " Italic" : "");
+     if (access(path, R_OK) == 0) return path;
+     return NULL;
++#endif
+ }
+ static font_t *FONT(uint32_t h) {
+     if (h == SYSTEM_FONT || h < FONT_BASE || h - FONT_BASE >= MAX_FONTS || !g_font[h - FONT_BASE].used) {

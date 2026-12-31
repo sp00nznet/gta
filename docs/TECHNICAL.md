@@ -40,7 +40,7 @@ The renderer handles:
 - Palette management (GDI32 palette functions imported)
 - Software rasterization blitted to DirectDraw surfaces
 
-**Recomp strategy:** Replace MGL/Mesa with modern OpenGL 4.x. The top-down rendering model maps well to a simple 2D sprite/tile renderer using textured quads.
+**In the recomp:** MGL is lifted with the rest of the game and draws as it always did, into DirectDraw surfaces the port supplies: on Windows our own DirectDraw shim, presented through Direct3D 11 (docs/remaster.md); on macOS pcrecomp's win32hle, presented through SDL2 and Metal, with the city optionally drawn on the GPU from the same spans (docs/macos.md).
 
 #### Audio (Miles Sound System)
 38 imported functions from `mss32.dll` (Miles Sound System by RAD Game Tools):
@@ -50,32 +50,32 @@ The renderer handles:
 - `AIL_set_digital_master_volume` - volume control
 - `AIL_set_sample_*` - sample playback parameters
 
-**Recomp strategy:** Replace with SDL2_mixer. Map each AIL_ function to equivalent SDL2 audio calls.
+**In the recomp:** the 38 imports are answered by our own software mixer: on waveOut on Windows (`src/sound/`), on SDL2 audio on macOS (`src/macos/gta_mss.c`, `gta_mixer.c`).
 
 #### Video (Smacker)
 8 imported ordinals from `smackw32.dll` (RAD Game Tools Smacker):
 - Used for intro/cutscene video playback
 - Ordinal-based imports (14, 18, 19, 21, 23, 28, 32, 33)
 
-**Recomp strategy:** Replace with modern video decoder (FFmpeg or custom Smacker decoder).
+**In the recomp:** a Smacker shim answers the 8 ordinals and the videos are skipped, on both hosts.
 
 #### Input
 - Keyboard/mouse via USER32.dll (GetAsyncKeyState, etc.)
 - Joystick via WINMM.dll (joyGetPosEx, joyGetDevCapsA)
 
-**Recomp strategy:** Replace with SDL2 input subsystem.
+**In the recomp:** on Windows the real Win32 calls, with an XInput pad mapped to keys; on macOS the same messages, made from SDL2 events, with an SDL2 gamepad mapped to keys.
 
 #### Networking
 - DirectPlay via DPLAYX.dll (2 ordinal imports)
 - Multiplayer support for LAN play
 
-**Recomp strategy:** Replace with SDL2_net or modern networking library.
+**In the recomp:** our own `IDirectPlay2A` over TCP (`src/net/dplay.c`; on macOS `src/macos/gta_net.c`), a star around the host (docs/multiplayer.md).
 
 #### Registry
 - ADVAPI32.dll registry functions for settings storage
 - RegOpenKeyExA, RegQueryValueExA, RegSetValueExA, RegCloseKey
 
-**Recomp strategy:** Replace with INI file or JSON config.
+**In the recomp:** a synthetic registry for `HKLM\SOFTWARE\DMA Design\Grand Theft Auto` on Windows, win32hle's registry on macOS; the remaster's own settings are INI files.
 
 ### Data Files
 
@@ -92,7 +92,7 @@ The renderer handles:
 | AUDIO/*.RAW+.SDT | Sound | Level-specific sound effects |
 | Music/*.wav | Audio | CD audio tracks (PCM WAV) |
 
-## GTA2 Differences (Preliminary)
+## GTA2 Differences
 
 GTA2 upgrades the engine with:
 - DirectX 6 rendering (DirectDraw + Direct3D)
@@ -101,7 +101,7 @@ GTA2 upgrades the engine with:
 - Enhanced 3D geometry for sprites
 - Similar but evolved file formats
 
-The rendering subsystem is substantially different and will require a separate implementation, but game logic, physics, and file I/O code should share significant structure with GTA1.
+The rendering moved out of the executable: `gta2.exe` draws through its video layer `dmavideo.dll` and its renderer `d3ddll.dll`, which call DirectDraw and Direct3D 6. The recomp lifts all three and merges them into one dispatch (`tools/merge_dispatch_gta2.py`); on the native macOS host, win32hle answers Direct3D 6 on Metal (or in software). GTA2 builds on macOS only. The details are in docs/macos.md ("GTA2") and the GTA2 audit, docs/gta2-remaster-audit.md (in Portuguese).
 
 ## Import Surface (GTA1)
 
@@ -112,15 +112,19 @@ The rendering subsystem is substantially different and will require a separate i
 | KERNEL32.dll | 63 | OS services, memory, file I/O | Real Win32 pass-through |
 | USER32.dll | 29 | Window management, input | Real Win32 pass-through |
 | GDI32.dll | 20 | GDI graphics, palette management | Real Win32 pass-through |
-| mss32.dll | 38 | Miles Sound System | SDL2 shim |
+| mss32.dll | 38 | Miles Sound System | Software mixer (waveOut; SDL2 audio on macOS) |
 | smackw32.dll | 8 | RAD Game Tools Smacker | Shim |
 | ADVAPI32.dll | 4 | Registry access | Synthetic registry |
 | WINMM.dll | 2 | Joystick input | Real Win32 pass-through |
-| DPLAYX.dll | 2 | DirectPlay multiplayer | Stub (`E_FAIL`) |
+| DPLAYX.dll | 2 | DirectPlay multiplayer | DirectPlay over TCP |
 
 Bridges are bound **by name**, read from the image's own import table, which is
 why the PE headers are mapped along with the sections. Binding by index put 30
 of them on the wrong slot.
+
+The Bridge column is the Windows host's. On macOS every import is answered by
+pcrecomp's `runtime/win32hle`, with our own Miles mixer, Smacker stub and
+DirectPlay (docs/macos.md).
 
 `mss32.dll` imports are decorated stdcall names carrying their byte count
 (`_AIL_ms_count@0`), which makes the exe itself the authority on each bridge's

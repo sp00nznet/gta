@@ -1,0 +1,7 @@
+# The Vulkan helper's self-test shaders (tests/android/vkh_selftest.c), in the format of
+# src/android/shaders/shaders.txt: <name> <stage vert|frag|comp> <file> [-DNAME=VALUE ...]
+selftest_vert    vert selftest.vert
+selftest_color   frag selftest_color.frag
+selftest_tex     frag selftest_tex.frag
+selftest_pack    comp selftest_pack.comp
+selftest_unpack  comp selftest_unpack.comp

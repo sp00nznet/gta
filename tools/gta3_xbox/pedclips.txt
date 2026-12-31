@@ -1,0 +1,62 @@
+# The GTA III ped.ifp clips the people converter keeps besides the anim
+# groups' walk/run/sprint/idle: one name per line, case-insensitive, no
+# repeats. A name missing from ped.ifp fails the conversion by name.
+# Parts A-D of "GTA3 people stage 2" extend this file, one block each.
+
+# part A: cars (doors, getting in and out, jacking, seats)
+CAR_open_LHS
+CAR_open_RHS
+CAR_getin_LHS
+CAR_getin_RHS
+CAR_getout_LHS
+CAR_getout_RHS
+CAR_close_LHS
+CAR_close_RHS
+CAR_pullout_LHS
+CAR_pullout_RHS
+car_jackedLHS
+car_jackedRHS
+CAR_Qjack
+CAR_Qjacked
+CAR_shuffle_RHS
+CAR_sit
+CAR_sitp
+
+# part B: falls and deaths
+KD_front
+KD_back
+KD_left
+KD_right
+FALL_fall
+FALL_collapse
+KO_shot_front
+KO_shot_stom
+KO_skid_front
+KO_skid_back
+Getup
+Getup_front
+handsCOWER
+EV_dive
+
+# part C: combat
+FIGHTppunch
+FIGHTpunch
+# weapon.dat's clips
+KICK_floor
+WEAPON_bat_h
+WEAPON_bat_v
+WEAPON_hgun_body
+RBLOCK_Cshoot
+WEAPON_pump
+WEAPON_start_throw
+WEAPON_throw
+WEAPON_AK_body
+WEAPON_sniper
+bomber
+# armed locomotion
+run_armed
+run_1armed
+idle_armed
+walk_rocket
+run_rocket
+idle_rocket

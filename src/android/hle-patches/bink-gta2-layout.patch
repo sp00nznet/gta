@@ -1,0 +1,57 @@
+--- a/bink.c
++++ b/bink.c
+@@ -308,13 +308,23 @@
+ #include <libavcodec/avcodec.h>
+ #include <libavutil/imgutils.h>
+ #include <libswresample/swresample.h>
++#include <stddef.h>
+ 
+-/* The guest-visible struct: Bink's leading fields, then ours, out of sight. */
++/* The guest-visible struct: Bink's leading fields, then ours, out of sight.
++ * GTA2 on Android (src/android/hle-patches/bink-gta2-layout.patch): GTA2's
++ * Bink 1.x BINK has StretchWidth and StretchHeight after Height, so Frames is
++ * at +0x10 and FrameNum at +0x14. GTA2's movie loop (sub_00481E00) reads
++ * Height at +4 and ends the movie when [bink+0x14] == [bink+0x10]
++ * (0x481EF0-0x481EFD). */
+ typedef struct {
+-    uint32_t Width, Height, Frames, FrameNum, LastFrameNum, FrameRate, FrameRateDiv, ReadError, OpenFlags, BinkType,
++    uint32_t Width, Height;
++    uint32_t StretchWidth, StretchHeight;
++    uint32_t Frames, FrameNum, LastFrameNum, FrameRate, FrameRateDiv, ReadError, OpenFlags, BinkType,
+              Size, FrameSize, SndSize;
+     uint32_t pad[64];
+     /* ours */
++    uint64_t snd_frames;          /* sample frames pushed to the mixer, for the first second's line */
++    int snd_peak, snd_said;
+     int fd;
+     int64_t base;                 /* where the movie starts in the file */
+     AVFormatContext *fmt;
+@@ -329,6 +339,8 @@
+     uint32_t start_ms, paused_at;
+     float volume;
+ } bink_t;
++_Static_assert(offsetof(bink_t, Height) == 0x04 && offsetof(bink_t, Frames) == 0x10 && offsetof(bink_t, FrameNum) == 0x14,
++               "GTA2's Bink 1.x BINK");
+ 
+ static int io_read(void *opaque, uint8_t *buf, int n) {
+     bink_t *b = (bink_t *)opaque;
+@@ -364,6 +376,19 @@
+     int n = swr_convert(b->swr, (uint8_t **)&(uint8_t *){ (uint8_t *)out }, 8192, (const uint8_t **)b->aframe->extended_data,
+                         b->aframe->nb_samples);
+     if (n > 0) hle_audio_stream_push(b->stream, out, n);
++    if (n <= 0 || b->snd_said) return;
++    /* Once per movie, when a second of samples has gone to the mixer: its rate, channels and loudest sample. */
++    int ch = b->adec->ch_layout.nb_channels > 1 ? 2 : 1;
++    for (int i = 0; i < n * ch; i++) {
++        int v = out[i] < 0 ? -out[i] : out[i];
++        if (v > b->snd_peak) b->snd_peak = v > 32767 ? 32767 : v;
++    }
++    b->snd_frames += (uint64_t)n;
++    if (b->snd_frames >= (uint64_t)b->adec->sample_rate) {
++        b->snd_said = 1;
++        fprintf(stderr, "[bink] sound: %d Hz, %d channels, the first second pushed to the mixer, peak %d of 32767\n",
++                b->adec->sample_rate, ch, b->snd_peak);
++    }
+ }
+ 
+ /* Read packets until the next video frame is decoded; sound met on the way

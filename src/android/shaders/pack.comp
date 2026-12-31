@@ -1,0 +1,23 @@
+#version 450
+// GTA2 on Android (docs/android.md), stage 2: d3d_metal.m's "pack" kernel. A render target's pixels
+// into a surface's, in its own format: each channel's shift and width (k.sh, k.bits; 0 bits: absent);
+// k.dim: width, height, pitch (bytes), bits per pixel (16 or 32). The buffer is addressed as 16-bit
+// words for a 16-bit surface and as 32-bit words for a 32-bit one: bindings 1 and 2 are the same
+// buffer (storageBuffer16BitAccess for the first).
+#extension GL_EXT_shader_16bit_storage : require
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(set = 0, binding = 0, rgba8) uniform readonly image2D t;
+layout(set = 0, binding = 1, std430) writeonly buffer B16 { uint16_t h[]; } b16;
+layout(set = 0, binding = 2, std430) writeonly buffer B32 { uint w[]; } b32;
+layout(push_constant) uniform PK { uvec4 dim; uvec4 sh; uvec4 bits; } k;
+void main() {
+    uvec2 g = gl_GlobalInvocationID.xy;
+    if (g.x >= k.dim.x || g.y >= k.dim.y) return;
+    vec4 c = imageLoad(t, ivec2(g));
+    uint v = 0u;
+    for (int i = 0; i < 4; i++)
+        if (k.bits[i] != 0u)
+            v |= uint(clamp(c[i], 0.0, 1.0) * float((1u << k.bits[i]) - 1u) + 0.5) << k.sh[i];
+    if (k.dim.w == 16u) b16.h[g.y * (k.dim.z / 2u) + g.x] = uint16_t(v);
+    else b32.w[g.y * (k.dim.z / 4u) + g.x] = v;
+}
